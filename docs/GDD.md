@@ -1,4 +1,4 @@
-# FLESHGOLEM — Game Design Document
+# FLESHGOLEM: ANATHEMA — Game Design Document
 
 **Version:** 0.1 (internal draft)
 **Genre:** Turn-based tactical RPG / extraction roguelite

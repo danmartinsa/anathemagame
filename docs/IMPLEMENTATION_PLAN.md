@@ -1,4 +1,4 @@
-# FLESHGOLEM — Code Implementation Plan
+# FLESHGOLEM: ANATHEMA — Code Implementation Plan
 
 **Companion to:** `docs/GDD.md` (v0.1)
 **Codebase:** C++20, SDL3 3.4.x, EnTT 3.16, glm 1.0, SDL3_ttf 3.2 — CMake, system-first with FetchContent fallback

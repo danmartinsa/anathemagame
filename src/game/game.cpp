@@ -4,7 +4,7 @@
 
 namespace fleshgolem::game {
 
-Game::Game() : config_{1280, 720, 0.05f, "Fleshgolem"} {}
+Game::Game() : config_{1280, 720, 0.05f, "Fleshgolem: Anathema"} {}
 
 const engine::ApplicationConfig& Game::Config() const { return config_; }
 

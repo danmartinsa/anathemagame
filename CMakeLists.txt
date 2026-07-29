@@ -4,7 +4,7 @@ project(
     fleshgolem
     VERSION 0.1.0
     DESCRIPTION
-        "Fleshgolem"
+        "Fleshgolem: Anathema"
     LANGUAGES CXX
 )
 
