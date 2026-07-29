@@ -1,38 +1,111 @@
 #include "game/game.h"
 
-#include <SDL3/SDL_render.h>
+#include "engine/draw.h"
+#include "engine/text.h"
+
+#include <SDL3/SDL.h>
+
+#include <cstdio>
 
 namespace fleshgolem::game {
 
-Game::Game() : config_{1280, 720, 0.05f, "Fleshgolem: Anathema"} {}
+Game::Game()
+    : config_{1280, 720, 0.05f, "Fleshgolem: Anathema"},
+      camera_(static_cast<float>(config_.windowWidth), static_cast<float>(config_.windowHeight)) {}
 
 const engine::ApplicationConfig& Game::Config() const { return config_; }
 
 bool Game::Initialize(SDL_Renderer* renderer) {
     resources_.LoadAssets(renderer);
+
+    if (!engine::text::Init()) {
+        return false;
+    }
+
+    font_ = engine::text::LoadFont("assets/fonts/LiberationSans-Regular.ttf", 16.0f);
+    if (font_ == nullptr) {
+        return false;
+    }
+
+    // Stage 0 demo tiles. Swap for real art via a file-based Atlas loader
+    // once a sprite sheet exists.
+    atlas_ = engine::Atlas::MakePlaceholder(
+        renderer,
+        {
+            {"tile_a", engine::Color{54, 48, 42, 255}},
+            {"tile_b", engine::Color{70, 62, 52, 255}},
+        },
+        32);
+
     return true;
 }
 
-void Game::Shutdown() { resources_.DestroyAssets(); }
+void Game::Shutdown() {
+    engine::text::CloseFont(font_);
+    font_ = nullptr;
+    engine::text::Quit();
+    resources_.DestroyAssets();
+}
 
 void Game::HandleEvent(const SDL_Event& event) {
-    switch (event.type) {
-        case SDL_EVENT_KEY_DOWN:
-            if (event.key.key == SDLK_ESCAPE) {
-                SDL_Event quit{SDL_EVENT_QUIT};
-                SDL_PushEvent(&quit);
-            }
-            break;
-        default:
-            break;
+    input_.HandleEvent(event);
+
+    if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_ESCAPE) {
+        SDL_Event quit{SDL_EVENT_QUIT};
+        SDL_PushEvent(&quit);
     }
 }
 
-void Game::Update(float deltaTime) { (void)deltaTime; }
+void Game::Update(float deltaTime) {
+    (void)deltaTime;
+
+    for (size_t i = 0; i < static_cast<size_t>(engine::Action::Count); ++i) {
+        const auto action = static_cast<engine::Action>(i);
+        if (input_.Pressed(action)) {
+            SDL_Log("action: %s", engine::ToString(action));
+        }
+    }
+
+    if (input_.MouseHeld(SDL_BUTTON_MIDDLE)) {
+        camera_.Pan(-input_.MouseDelta() / camera_.zoom());
+    }
+    if (input_.WheelDelta() > 0.0f) {
+        camera_.ZoomIn();
+    } else if (input_.WheelDelta() < 0.0f) {
+        camera_.ZoomOut();
+    }
+
+    input_.EndFrame();
+}
 
 void Game::Render(SDL_Renderer* renderer) const {
     SDL_SetRenderDrawColor(renderer, 10, 10, 15, 255);
     SDL_RenderClear(renderer);
+
+    constexpr int kGridSize = 40;
+    constexpr float kTileSize = 32.0f;
+
+    for (int row = 0; row < kGridSize; ++row) {
+        for (int col = 0; col < kGridSize; ++col) {
+            const glm::vec2 world{static_cast<float>(col) * kTileSize,
+                                   static_cast<float>(row) * kTileSize};
+            const glm::vec2 screen = camera_.WorldToScreen(world);
+            const float size = kTileSize * camera_.zoom();
+            const char* name = ((row + col) % 2 == 0) ? "tile_a" : "tile_b";
+            engine::DrawSprite(renderer, atlas_, name, SDL_FRect{screen.x, screen.y, size, size});
+        }
+    }
+
+    engine::text::Draw(renderer, font_, 16.0f, 16.0f, SDL_Color{220, 214, 200, 255},
+                        "FLESHGOLEM: ANATHEMA -- STAGE 0 ENGINE DEMO");
+
+    char status[128];
+    const glm::vec2 mouse = input_.MousePosition();
+    std::snprintf(status, sizeof(status),
+                  "zoom x%.0f  mouse (%.0f, %.0f)  middle-drag pan, wheel zoom",
+                  static_cast<double>(camera_.zoom()), static_cast<double>(mouse.x),
+                  static_cast<double>(mouse.y));
+    engine::text::Draw(renderer, font_, 16.0f, 40.0f, SDL_Color{150, 150, 160, 255}, status);
 }
 
 }  // namespace fleshgolem::game

@@ -169,6 +169,17 @@ a camera — everything the first playable grid needs. No game rules yet.
 
 ### Steps
 
+**0.0 — Scaffold hardening (fix what the generated scaffold got wrong)**
+- `Resources` (`resources.h`): copy ctor/assignment are `= default` while the class
+  owns raw `SDL_Texture*` and frees them in the destructor — any copy double-frees.
+  Delete copy *and* move ops; the cache is passed by reference only.
+- `Application::Run` (`application.cpp`): renderer is created without vsync, so the
+  frame loop spins uncapped (100% of a core, GPU at max). Call
+  `SDL_SetRenderVSync(renderer, 1)` after creation; keep the `maxDeltaSeconds` clamp.
+- Deliberately **kept as-is**: manual SDL teardown in `Run`'s error paths (RAII
+  wrappers would add three headers to save four lines), `SDL_RenderDebugText` for
+  debug overlays, and the current file layout — it already matches the target tree.
+
 **0.1 — Build hygiene**
 - Add `tests/` target with doctest (FetchContent, `fleshgolem_USE_SYSTEM_DOCTEST` option matching the existing pattern). Wire `ctest`.
 - Add `nlohmann_json` dependency the same way.

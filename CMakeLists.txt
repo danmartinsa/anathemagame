@@ -110,12 +110,17 @@ endif()
 add_executable(
     fleshgolem
     src/engine/application.cpp
+    src/engine/atlas.cpp
+    src/engine/draw.cpp
+    src/engine/input.cpp
+    src/engine/text.cpp
     src/game/game.cpp
     src/game/resources/resources.cpp
     src/main.cpp
 )
 
 target_include_directories(fleshgolem PRIVATE src)
+target_compile_options(fleshgolem PRIVATE -Wall -Wextra -Wpedantic)
 
 target_link_libraries(
     fleshgolem

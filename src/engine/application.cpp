@@ -29,6 +29,7 @@ bool Application::Run(GameInterface& game) const {
         SDL_Quit();
         return false;
     }
+    SDL_SetRenderVSync(renderer, 1);
 
     if (!game.Initialize(renderer)) {
         SDL_DestroyRenderer(renderer);

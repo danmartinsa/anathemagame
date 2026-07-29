@@ -9,9 +9,9 @@ namespace fleshgolem::game {
 class Resources {
    public:
     Resources() = default;
-    Resources(const Resources&) = default;
+    Resources(const Resources&) = delete;
     Resources(Resources&&) = delete;
-    Resources& operator=(const Resources&) = default;
+    Resources& operator=(const Resources&) = delete;
     Resources& operator=(Resources&&) = delete;
     ~Resources();
 

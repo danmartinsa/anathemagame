@@ -61,6 +61,12 @@ cmake --build build --parallel
 ./build/fleshgolem
 ```
 
+One-liner:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel && ./build/fleshgolem
+```
+
 Dependencies resolve automatically: installed system packages for SDL3, EnTT, glm,
 and SDL3_ttf are used when found; otherwise they are fetched and built from source.
 
