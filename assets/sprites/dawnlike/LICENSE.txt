@@ -1,0 +1,39 @@
+DawnLike — 16x16 Universal Rogue-like Tileset v1.81
+Author: DragonDePlatino (DawnBringer palette by DawnBringer)
+License: CC-BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)
+
+Verbatim terms from the upstream README (see SOURCE.md for provenance):
+
+  "Dawnlike is registered under a CC-BY-SA 3.0 license, meaning that you are
+  free to redistribute or edit any part of this tileset as long as you do not
+  take the credit for it. I cannot stop you from using this tileset
+  commercially, so feel free to sell any games using Dawnlike.
+
+  If you use this tileset you must accredit DawnBringer. That mad
+  color-bending genius came up with the palette this entire pack lives on.
+  Without his palette, I would probably never would have even finished
+  DawnHack. As for crediting me, I have a unique request. Inside
+  'Reptiles.png' you will find a Platino sprite. If you use Dawnlike, you
+  MUST use this sprite and hide him very well!"
+
+Practical obligations for fleshgolem:
+
+1. Credit DawnBringer (palette) and DragonDePlatino (art) in the game's
+   credits screen / README.
+2. Ship the Platino easter-egg sprite hidden somewhere in the game. In this
+   import it lives in the unindexed 8px strip at the bottom of
+   Characters/Reptile0.png and Characters/Reptile1.png (row y=240..247 of a
+   248px-tall, otherwise-16px-aligned sheet) — inspect that strip by hand
+   before placing it; the bulk grid-slice manifest does not cover it (see
+   SOURCE.md).
+3. CC-BY-SA is share-alike: derivative *tilesets* redistributed on their own
+   would need the same license. This does not extend to the game as a whole
+   (CC-BY-SA on an art asset does not require the game's source code to be
+   CC-BY-SA) — if in doubt when this stops being "using the tileset" and
+   starts being "redistributing a modified tileset," re-check against the
+   license text above.
+4. Commercial use is explicitly permitted; a donation to the author is
+   requested, not required, if the game ships commercially.
+
+This file is a convenience copy for this repo's contributors, not a
+substitute for the license itself.
