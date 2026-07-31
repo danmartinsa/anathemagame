@@ -33,6 +33,11 @@ option(
     "Prefer an installed SDL3_ttf package before fetching it"
     ON
 )
+option(
+    fleshgolem_USE_SYSTEM_NLOHMANN_JSON
+    "Prefer an installed nlohmann_json package before fetching it"
+    ON
+)
 
 if(fleshgolem_USE_SYSTEM_SDL3)
   find_package(SDL3 3.4.4 CONFIG QUIET)
@@ -50,7 +55,11 @@ if(fleshgolem_USE_SYSTEM_SDL3_TTF)
   find_package(SDL3_ttf 3.2.2 CONFIG QUIET)
 endif()
 
-if(NOT SDL3_FOUND OR NOT EnTT_FOUND OR NOT glm_FOUND OR NOT SDL3_ttf_FOUND)
+if(fleshgolem_USE_SYSTEM_NLOHMANN_JSON)
+  find_package(nlohmann_json CONFIG QUIET)
+endif()
+
+if(NOT SDL3_FOUND OR NOT EnTT_FOUND OR NOT glm_FOUND OR NOT SDL3_ttf_FOUND OR NOT nlohmann_json_FOUND)
   include(FetchContent)
 endif()
 
@@ -107,6 +116,19 @@ if(NOT SDL3_ttf_FOUND)
   FetchContent_MakeAvailable(SDL3_ttf)
 endif()
 
+if(NOT nlohmann_json_FOUND)
+  set(JSON_BuildTests OFF CACHE INTERNAL "")
+
+  FetchContent_Declare(
+        nlohmann_json
+        GIT_REPOSITORY https://github.com/nlohmann/json.git
+        GIT_TAG v3.11.3
+        GIT_SHALLOW TRUE
+    )
+
+  FetchContent_MakeAvailable(nlohmann_json)
+endif()
+
 add_executable(
     fleshgolem
     src/engine/application.cpp
@@ -114,6 +136,7 @@ add_executable(
     src/engine/draw.cpp
     src/engine/input.cpp
     src/engine/text.cpp
+    src/engine/texture.cpp
     src/game/game.cpp
     src/game/resources/resources.cpp
     src/main.cpp
@@ -124,7 +147,7 @@ target_compile_options(fleshgolem PRIVATE -Wall -Wextra -Wpedantic)
 
 target_link_libraries(
     fleshgolem
-    PRIVATE EnTT::EnTT SDL3::SDL3 SDL3_ttf::SDL3_ttf glm::glm
+    PRIVATE EnTT::EnTT SDL3::SDL3 SDL3_ttf::SDL3_ttf glm::glm nlohmann_json::nlohmann_json
 )
 
 if(CMAKE_EXPORT_COMPILE_COMMANDS)

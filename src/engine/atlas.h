@@ -3,6 +3,7 @@
 #include "engine/draw.h"
 
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_render.h>
 
 #include <string>
 #include <string_view>
@@ -28,6 +29,8 @@ class Atlas {
     static Atlas MakePlaceholder(SDL_Renderer* renderer,
                                   const std::vector<std::pair<std::string, Color>>& tiles,
                                   int tileSize);
+
+    static Atlas Load(SDL_Renderer* renderer, const std::string& pngPath, const std::string& manifestPath);
 
     [[nodiscard]] const SDL_FRect* Find(std::string_view name) const;
     [[nodiscard]] SDL_Texture* texture() const { return texture_; }
