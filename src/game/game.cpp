@@ -52,6 +52,18 @@ bool Game::Initialize(SDL_Renderer* renderer) {
                                             },
                                             32);
 
+    playerAtlas0_ = engine::Atlas::Load(renderer, "assets/sprites/dawnlike/Characters/Player0.png",
+                                        "assets/sprites/dawnlike/Characters/Player0.json");
+    playerAtlas1_ = engine::Atlas::Load(renderer, "assets/sprites/dawnlike/Characters/Player1.png",
+                                        "assets/sprites/dawnlike/Characters/Player1.json");
+    const entt::entity player = registry_.create();
+    registry_.emplace<PlayerTag>(player);
+    registry_.emplace<GridPos>(player, glm::ivec2{2, 2});
+    registry_.emplace<RenderPos>(player, glm::vec2{2 * 16.0f, 2 * 16.0f});
+    registry_.emplace<AnimatedSprite>(player,
+                                      engine::FrameAnimation{{"Player0_0_0", "Player1_0_0"}, 0.15f},
+                                      engine::FrameAnimation{{"Player0_0_0"}, 1.0f});
+
     return true;
 }
 

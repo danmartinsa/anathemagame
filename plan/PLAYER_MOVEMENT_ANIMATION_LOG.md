@@ -28,7 +28,7 @@ already shows what changed; this records the reasoning that produced it.
 
 ## Session status
 
-**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6. **Up next:** Chunk 7 (spawn player entity + load atlases).
+**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7. **Up next:** Chunk 8 (input to move intent and tween start).
 
 ---
 
@@ -344,6 +344,59 @@ inconsistent with the file's own `}  // namespace fleshgolem::game` at the
 bottom; removed. Verified with a full rebuild (`cmake --build build`):
 clean except for the expected `-Wunused-function` on `BlocksMove` itself,
 since nothing calls it until Chunk 8 wires it into `Update`.
+
+---
+
+## Chunk 7 — Spawn the player entity + load atlases
+
+**Files:** `src/game/game.h`, `src/game/game.cpp`
+
+**What it does:** Loads DawnLike's two paired `Player0`/`Player1` sheets as
+separate `engine::Atlas` members, then creates one `entt::entity` in a new
+`registry_` carrying `PlayerTag`, `GridPos{2,2}`, `RenderPos{32,32}`, and
+`AnimatedSprite{walk, idle}` — the player now exists as data, nothing
+reads or renders it yet.
+
+**Algorithm / data structure:** `registry_.create()` returns an opaque
+entity ID with no components attached; each `emplace<T>(entity, args...)`
+inserts into that component type's own storage pool, keyed by the same
+entity ID — there's no single "Entity" object holding all four components
+together, only the registry's ability to join per-type pools back up via
+a `view` later. `AnimatedSprite` is aggregate-initialized in field
+declaration order (`walk` then `idle`), not argument-label order.
+
+**Design decisions:** Two `Atlas` members (`playerAtlas0_`,
+`playerAtlas1_`) rather than one, because DawnLike pairs animation frames
+across two separate PNGs at identical grid coordinates and `Atlas::Load`
+loads exactly one PNG+manifest pair — teaching `Atlas` about "paired
+sheets" would leak a DawnLike-specific concept into a generic engine
+class. No `MoveTween` is attached at spawn; its absence is the Chunk
+5 tween-lock signal ("not currently mid-move"), correct for an
+entity that was just created and hasn't moved.
+
+**Gotchas hit:**
+- `AnimatedSprite`'s constructor args were passed in the wrong order —
+  the one-frame idle-shaped animation first, the two-frame walk-shaped
+  one second — which is backwards from `components.h`'s field order
+  (`walk` before `idle`). Aggregate init matches declaration order, not
+  argument intent, so this silently assigned the idle animation to
+  `walk` and vice versa: moving would have shown a static frame and
+  standing still would have jittered, the inverse of the acceptance
+  criteria. Fixed by swapping the two argument expressions.
+- `game.h` had `#include "entt/entity/fwd.hpp"` alongside
+  `#include <entt/entt.hpp>` — redundant (the umbrella header already
+  pulls in the entity forward declarations) and quoted rather than
+  angle-bracketed, inconsistent with third-party headers elsewhere in
+  the codebase. Removed.
+- Ran the project's `.clang-format` (Google style, discovered via
+  `.clang-format` at the repo root) over both files to normalize
+  continuation-line indentation on the new multi-line `Atlas::Load`
+  calls; it also regrouped the include blocks (angle-bracket system
+  headers before quoted project headers) — a pre-existing formatter
+  behavior, not a manual style call made this chunk.
+- Verified with a full rebuild: clean except the same expected
+  `-Wunused-function` on `BlocksMove` from Chunk 6, still unresolved
+  until Chunk 8.
 
 ---
 
