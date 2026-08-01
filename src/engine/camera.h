@@ -2,8 +2,6 @@
 
 #include <glm/vec2.hpp>
 
-#include "glm/ext/vector_float2.hpp"
-
 namespace fleshgolem::engine {
 
 // World<->screen transform, pan, and stepped zoom. Bounds-clamping and
@@ -18,7 +16,6 @@ class Camera {
     void CenterOn(glm::vec2 worldPos) { center_ = worldPos; }
     void ZoomIn() { SetZoomStep(zoomStep_ + 1); }
     void ZoomOut() { SetZoomStep(zoomStep_ - 1); }
-
 
     [[nodiscard]] glm::vec2 WorldToScreen(glm::vec2 world) const {
         return (world - center_) * zoom() + viewport_ * 0.5f;

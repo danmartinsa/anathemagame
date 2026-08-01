@@ -28,7 +28,7 @@ already shows what changed; this records the reasoning that produced it.
 
 ## Session status
 
-**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3. **Up next:** Chunk 4 (`Camera::CenterOn`).
+**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6. **Up next:** Chunk 7 (spawn player entity + load atlases).
 
 ---
 
@@ -201,6 +201,149 @@ C++11) and confirmed to compile clean under `-Wall -Wextra -Wpedantic
 correctness by instantiating `FrameAnimation({"a","b"}, 0.1f)` in a
 throwaway translation unit and calling `Advance`/`Reset`/`Current` — compiled
 clean under the same warning flags the real build uses.
+
+---
+
+## Chunk 4 — `Camera::CenterOn`
+
+**Files:** `src/engine/camera.h` (edited)
+
+**What it does:** Adds `CenterOn(glm::vec2 worldPos)`, an absolute-set
+counterpart to the existing `Pan(glm::vec2 deltaWorld)`: `center_ =
+worldPos` instead of `center_ += deltaWorld`. This is the whole mechanism
+camera-follow (Chunk 11) needs — every frame, calling `CenterOn(renderPos)`
+keeps the camera glued to wherever the player's interpolated position
+currently is, with no extra easing required since `RenderPos` is already
+lerping.
+
+**Algorithm / data structure:** N/A — plain assignment, no branching. The
+only structural point: `center_` is the single pivot `WorldToScreen`/
+`ScreenToWorld` are built around (`(world - center_) * zoom() + viewport_ *
+0.5f`), so "follow the player" reduces entirely to "keep this one field
+equal to the player's world position."
+
+**Design decisions:**
+- Kept as a distinct method rather than expressed via `Pan(target -
+  center_)` — relative-delta and absolute-set are different operations
+  even though one can simulate the other; the call site should say what it
+  means (`CenterOn(x)` reads as "snap to x") rather than encode intent in
+  an inline subtraction.
+- Signature matches `Pan`/`WorldToScreen` exactly (`glm::vec2` by value,
+  `void` return, no `const`/`[[nodiscard]]` since it mutates state) for
+  consistency with the rest of the class.
+- No clamping in the body — unlike `SetZoomStep`, which clamps against
+  `kZoomStepCount` because an out-of-range index is undefined behavior,
+  any `glm::vec2` is a valid camera center. Bounds-clamping to a map's
+  extent stays deferred per the existing class comment, same as before.
+
+**Gotchas hit:** One leftover redundant include, `#include
+"glm/ext/vector_float2.hpp"`, alongside the already-present `<glm/vec2.hpp>`.
+Confirmed by reading the vendored header (`glm/vec2.hpp` is glm's umbrella
+header — it already includes `vector_float2.hpp` plus the bool/double/int/
+uint variants), so the second include added nothing and was removed.
+Verified with a full rebuild (`cmake --build build`) after the removal —
+clean under `-Wall -Wextra -Wpedantic`.
+
+---
+
+## Chunk 5 — movement/animation components
+
+**Files:** `src/game/components.h` (edited — filled in for the first time)
+
+**What it does:** Declares the first five ECS components used by this
+spike: `PlayerTag` (empty marker), `GridPos{glm::ivec2 tile}` (sim-truth
+tile coordinate), `RenderPos{glm::vec2 world}` (continuous pixel position
+the sprite is actually drawn at), `MoveTween{from, to, t}` (in-flight lerp
+state, present only while a step is animating), and
+`AnimatedSprite{idle, walk, moving}` (two `engine::FrameAnimation`
+instances plus the switch between them). Pure data — no behavior lives
+here, only in later chunks' `Update`/`Render` code.
+
+**Algorithm / data structure:** No algorithm in this file itself; the
+structural choices that matter: `GridPos`/`RenderPos` use different vector
+*types* (`ivec2` vs `vec2`) so tile-space and pixel-space can't be
+silently mixed at a call site — an accidental assignment between them is a
+compile error, not a runtime bug. `MoveTween`'s mere *presence* on the
+entity (rather than a `bool isMoving` field on some always-present
+component) is the tween-lock signal Chunk 8 will check — an EnTT-idiomatic
+use of component add/remove as lightweight per-entity state, rather than a
+flag that has to be kept in sync manually at every exit path.
+
+**Design decisions:**
+- `AnimatedSprite` holds two independent `FrameAnimation` instances
+  (`idle`, `walk`) rather than teaching the generic `FrameAnimation` class
+  a game-specific "mode" concept — keeps `engine::FrameAnimation` free of
+  any knowledge of what "idle" or "walking" mean, consistent with the
+  engine/game layering used everywhere else.
+- `MoveTween` stores both endpoints (`from`, `to`) rather than a direction
+  + speed, so the lerp in Chunk 9 is a single `glm::mix(from, to, t)` with
+  no reconstruction needed.
+
+**Gotchas hit:**
+- The whole file was first written inside `namespace fleshgolem::engine`
+  instead of `fleshgolem::game` — these are game-rule concepts (player
+  position, tween/animation state), not engine/SDL primitives, so they
+  belong in the `game` layer per the same engine/game split the rest of
+  the codebase follows. Confirmed it silently *compiled* in the wrong
+  namespace (nothing stops arbitrary structs from living anywhere), which
+  is exactly why this needed to be caught by review rather than the
+  compiler — fixed by moving the whole block to `namespace fleshgolem::game`.
+- Repeat of the Chunk 4 mistake: a redundant `#include
+  "glm/ext/vector_float2.hpp"` alongside `<glm/vec2.hpp>`, which already
+  includes it. Removed.
+- Unused `#include <SDL3/SDL.h>` — none of the five components reference
+  any SDL type. Removed.
+- `#include <engine/animation.h>` used angle brackets; every other
+  project-relative include in this codebase uses quotes (angle brackets
+  reserved for third-party/system headers here). Changed to match.
+- Verified with a standalone compile (`g++ -std=c++20 -Isrc ...`)
+  instantiating `fleshgolem::game::GridPos` and `fleshgolem::game::AnimatedSprite`
+  directly, confirming both the namespace fix and the include cleanup
+  hold under `-Wall -Wextra -Wpedantic`.
+
+---
+
+## Chunk 6 — Fixture map + `BlocksMove`
+
+**Files:** `src/game/game.cpp`
+
+**What it does:** Adds a hardcoded 10×8 ASCII room (`kFixtureMap`) and a
+`BlocksMove(glm::ivec2 tile)` predicate that answers whether an entity can
+occupy a given tile — `true` for walls (`#`) and anything off the map,
+`false` for floor (`.`).
+
+**Algorithm / data structure:** Row-major indexing —
+`kFixtureMap[tile.y][tile.x]`, outer index is the row (y), inner index is
+the column (x) — matching the nesting order the existing checkerboard
+`Render` loop already uses (`for row { for col { ... } }`), so no
+re-mapping is needed when the fixture map gets rendered in Chunk 12.
+`BlocksMove` checks bounds before content, and returns immediately
+(short-circuits) on an out-of-bounds tile: `kFixtureMap[tile.y][tile.x]`
+is only ever reached once `tile.y`/`tile.x` are already proven to be valid
+indices, since indexing with an out-of-range `y` would be undefined
+behavior, not a caught error.
+
+**Design decisions:** Lives in an anonymous namespace inside
+`namespace fleshgolem::game { ... }`, in `game.cpp` only — no header,
+no external linkage. This is explicitly *not* the real `sim::Map`: that
+struct still needs to serve FOV, pathfinding, and an occupancy index, none
+of which exist yet, so building something reusable now would mean
+guessing its shape twice. The anonymous namespace is the physical
+enforcement of "throwaway, file-local, safe to delete wholesale in
+Stage 1" — the compiler guarantees nothing outside this translation unit
+can reach in and start depending on it. Placed before `Game::Game()` so
+it's already declared above its first real call site (Chunk 8's
+`Game::Update`). Takes `glm::ivec2` (matching `GridPos::tile`'s type from
+Chunk 5) rather than two `int`s, so a caller can pass
+`GridPos::tile + direction` straight through.
+
+**Gotchas hit:** A stray trailing semicolon after the anonymous
+namespace's closing brace (`};  // namespace`) — namespaces, unlike
+`struct`/`class`, don't take a `;` after their closing brace. Harmless but
+inconsistent with the file's own `}  // namespace fleshgolem::game` at the
+bottom; removed. Verified with a full rebuild (`cmake --build build`):
+clean except for the expected `-Wunused-function` on `BlocksMove` itself,
+since nothing calls it until Chunk 8 wires it into `Update`.
 
 ---
 

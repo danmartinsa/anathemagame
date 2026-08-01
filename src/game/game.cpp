@@ -1,13 +1,29 @@
 #include "game/game.h"
 
-#include "engine/draw.h"
-#include "engine/text.h"
-
 #include <SDL3/SDL.h>
 
 #include <cstdio>
+#include <glm/vec2.hpp>
+
+#include "engine/draw.h"
+#include "engine/text.h"
 
 namespace fleshgolem::game {
+
+namespace {
+
+constexpr int kMapW = 10, kMapH = 8;
+constexpr const char* kFixtureMap[kMapH] = {
+    "##########", "#........#", "#..####..#", "#..#..#..#",
+    "#........#", "#..####..#", "#........#", "##########",
+};
+
+bool BlocksMove(glm::ivec2 tile) {
+    if (tile.x < 0 || tile.y < 0 || tile.x >= kMapW || tile.y >= kMapH) return true;
+    return kFixtureMap[tile.y][tile.x] == '#';
+}
+
+}  // namespace
 
 Game::Game()
     : config_{1280, 720, 0.05f, "Fleshgolem: Anathema"},
@@ -29,13 +45,12 @@ bool Game::Initialize(SDL_Renderer* renderer) {
 
     // Stage 0 demo tiles. Swap for real art via a file-based Atlas loader
     // once a sprite sheet exists.
-    atlas_ = engine::Atlas::MakePlaceholder(
-        renderer,
-        {
-            {"tile_a", engine::Color{54, 48, 42, 255}},
-            {"tile_b", engine::Color{70, 62, 52, 255}},
-        },
-        32);
+    atlas_ = engine::Atlas::MakePlaceholder(renderer,
+                                            {
+                                                {"tile_a", engine::Color{54, 48, 42, 255}},
+                                                {"tile_b", engine::Color{70, 62, 52, 255}},
+                                            },
+                                            32);
 
     return true;
 }
@@ -88,7 +103,7 @@ void Game::Render(SDL_Renderer* renderer) const {
     for (int row = 0; row < kGridSize; ++row) {
         for (int col = 0; col < kGridSize; ++col) {
             const glm::vec2 world{static_cast<float>(col) * kTileSize,
-                                   static_cast<float>(row) * kTileSize};
+                                  static_cast<float>(row) * kTileSize};
             const glm::vec2 screen = camera_.WorldToScreen(world);
             const float size = kTileSize * camera_.zoom();
             const char* name = ((row + col) % 2 == 0) ? "tile_a" : "tile_b";
@@ -97,7 +112,7 @@ void Game::Render(SDL_Renderer* renderer) const {
     }
 
     engine::text::Draw(renderer, font_, 16.0f, 16.0f, SDL_Color{220, 214, 200, 255},
-                        "FLESHGOLEM: ANATHEMA -- STAGE 0 ENGINE DEMO");
+                       "FLESHGOLEM: ANATHEMA -- STAGE 0 ENGINE DEMO");
 
     char status[128];
     const glm::vec2 mouse = input_.MousePosition();
