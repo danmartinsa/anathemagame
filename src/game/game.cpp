@@ -23,6 +23,12 @@ bool BlocksMove(glm::ivec2 tile) {
     return kFixtureMap[tile.y][tile.x] == '#';
 }
 
+constexpr float kTileWorldSize = 16.0f;
+
+constexpr glm::ivec2 kMoveDirections[8] = {
+    {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1},
+};
+
 }  // namespace
 
 Game::Game()
@@ -100,6 +106,29 @@ void Game::Update(float deltaTime) {
         camera_.ZoomIn();
     } else if (input_.WheelDelta() < 0.0f) {
         camera_.ZoomOut();
+    }
+
+    for (const auto entity : registry_.view<PlayerTag, GridPos, RenderPos, AnimatedSprite>()) {
+        if (registry_.all_of<MoveTween>(entity)) continue;
+
+        glm::ivec2 direction{0, 0};
+        for (size_t i = 0; i < 8; ++i) {
+            if (input_.Held(static_cast<engine::Action>(i))) {
+                direction = kMoveDirections[i];
+                break;
+            }
+        }
+        if (direction == glm::ivec2{0, 0}) continue;
+
+        auto& gridPos = registry_.get<GridPos>(entity);
+        const glm::ivec2 target = gridPos.tile + direction;
+        if (BlocksMove(target)) continue;
+
+        gridPos.tile = target;
+        auto& renderPos = registry_.get<RenderPos>(entity);
+        registry_.emplace<MoveTween>(
+            entity, MoveTween{renderPos.world, glm::vec2(target) * kTileWorldSize, 0.0f});
+        registry_.get<AnimatedSprite>(entity).moving = true;
     }
 
     input_.EndFrame();

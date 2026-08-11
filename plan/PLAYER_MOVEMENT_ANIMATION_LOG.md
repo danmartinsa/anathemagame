@@ -28,7 +28,7 @@ already shows what changed; this records the reasoning that produced it.
 
 ## Session status
 
-**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7. **Up next:** Chunk 8 (input to move intent and tween start).
+**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8. **Up next:** Chunk 9 (tween advance and RenderPos lerp).
 
 ---
 
@@ -397,6 +397,59 @@ entity that was just created and hasn't moved.
 - Verified with a full rebuild: clean except the same expected
   `-Wunused-function` on `BlocksMove` from Chunk 6, still unresolved
   until Chunk 8.
+
+---
+
+## Chunk 8 — Input to move intent and tween start
+
+**Files:** `src/game/game.cpp`
+
+**What it does:** Each `Update`, for the player entity: if no `MoveTween`
+is active, reads the 8 held move actions, resolves them to one
+`glm::ivec2` direction, computes the target tile, checks `BlocksMove`,
+and — if legal — commits `GridPos` immediately, starts a fresh
+`MoveTween` from the current `RenderPos` to the target's world position,
+and sets `AnimatedSprite.moving = true`.
+
+**Algorithm / data structure:** The player entity is looked up each frame
+via `registry_.view<PlayerTag, GridPos, RenderPos, AnimatedSprite>()`
+rather than cached as a member handle — a live query, not a stored
+reference, so the code stays correct if a second entity ever shares that
+component shape. `Action`'s 8 move values (`MoveN..MoveNW`) are
+contiguous integers `0..7` before `Wait`, so a `kMoveDirections[8]`
+lookup table indexed by that same integer replaces an 8-way branch —
+the same invariant the pre-existing debug action-log loop already relies
+on. `Held` (not `Pressed`) drives movement so a key held through a tween
+completion immediately starts the next step, matching the acceptance
+criteria's "continuous smooth movement while held."
+
+**Design decisions:** The tween-lock check is
+`registry_.all_of<MoveTween>(entity)` — component presence, not a bool
+flag — read back from Chunk 5's design. On a legal move, `GridPos`
+updates synchronously (the sim is instantly correct); `RenderPos` is left
+untouched here and only catches up visually via the tween in Chunk 9 —
+the sim-is-instant/render-catches-up split from the master plan. Held
+actions are resolved by first-match, not summed, since `Input` already
+exposes explicit diagonal actions — summing two cardinal directions would
+solve a problem the action set doesn't have. `kTileWorldSize` (16.0f) is
+named now, alongside `kFixtureMap`/`BlocksMove` in the same anonymous
+namespace, since this is the second call site needing that scale factor
+(Chunk 7's `Initialize` still has it inlined — worth revisiting later,
+not required for this chunk).
+
+**Gotchas hit:**
+- The direction lookup table was initially named `kMoveDIrection` — a
+  stray capital and singular where every other array-of-8 constant in
+  the file is plural. Renamed to `kMoveDirections`.
+- A stray trailing semicolon after the new `for` loop's closing brace
+  (`};`), same class of harmless-but-inconsistent mistake as Chunk 6's
+  namespace semicolon — none of the file's other loops have one. Removed.
+- Ran `.clang-format` after the fixes to normalize the new block's
+  indentation and re-wrap the `MoveTween` emplace call under the 100-col
+  limit.
+- Verified with a full rebuild: clean, and notably the `-Wunused-function`
+  warning on `BlocksMove` carried since Chunk 6 is now gone — confirming
+  it's actually being called, not just present.
 
 ---
 

@@ -1,6 +1,8 @@
 #pragma once
 
 #include <glm/vec2.hpp>
+#include "glm/detail/qualifier.hpp"
+#include "glm/simd/platform.h"
 
 namespace fleshgolem::engine {
 
