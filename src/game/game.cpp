@@ -2,7 +2,9 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <cstdio>
+#include <glm/glm.hpp>
 #include <glm/vec2.hpp>
 
 #include "engine/draw.h"
@@ -24,6 +26,7 @@ bool BlocksMove(glm::ivec2 tile) {
 }
 
 constexpr float kTileWorldSize = 16.0f;
+constexpr float kMoveSeconds = 0.12f;
 
 constexpr glm::ivec2 kMoveDirections[8] = {
     {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1},
@@ -90,8 +93,6 @@ void Game::HandleEvent(const SDL_Event& event) {
 }
 
 void Game::Update(float deltaTime) {
-    (void)deltaTime;
-
     for (size_t i = 0; i < static_cast<size_t>(engine::Action::Count); ++i) {
         const auto action = static_cast<engine::Action>(i);
         if (input_.Pressed(action)) {
@@ -109,26 +110,38 @@ void Game::Update(float deltaTime) {
     }
 
     for (const auto entity : registry_.view<PlayerTag, GridPos, RenderPos, AnimatedSprite>()) {
-        if (registry_.all_of<MoveTween>(entity)) continue;
+        if (registry_.all_of<MoveTween>(entity)) {
+            auto& tween = registry_.get<MoveTween>(entity);
+            tween.t += deltaTime / kMoveSeconds;
 
-        glm::ivec2 direction{0, 0};
-        for (size_t i = 0; i < 8; ++i) {
-            if (input_.Held(static_cast<engine::Action>(i))) {
-                direction = kMoveDirections[i];
-                break;
+            auto& renderPos = registry_.get<RenderPos>(entity);
+            renderPos.world = glm::mix(tween.from, tween.to, std::min(tween.t, 1.0f));
+
+            if (tween.t >= 1.0f) {
+                renderPos.world = tween.to;
+                registry_.remove<MoveTween>(entity);
+                registry_.get<AnimatedSprite>(entity).moving = false;
             }
+        } else {
+            glm::ivec2 direction{0, 0};
+            for (size_t i = 0; i < 8; ++i) {
+                if (input_.Held(static_cast<engine::Action>(i))) {
+                    direction = kMoveDirections[i];
+                    break;
+                }
+            }
+            if (direction == glm::ivec2{0, 0}) continue;
+
+            auto& gridPos = registry_.get<GridPos>(entity);
+            const glm::ivec2 target = gridPos.tile + direction;
+            if (BlocksMove(target)) continue;
+
+            gridPos.tile = target;
+            auto& renderPos = registry_.get<RenderPos>(entity);
+            registry_.emplace<MoveTween>(
+                entity, MoveTween{renderPos.world, glm::vec2(target) * kTileWorldSize, 0.0f});
+            registry_.get<AnimatedSprite>(entity).moving = true;
         }
-        if (direction == glm::ivec2{0, 0}) continue;
-
-        auto& gridPos = registry_.get<GridPos>(entity);
-        const glm::ivec2 target = gridPos.tile + direction;
-        if (BlocksMove(target)) continue;
-
-        gridPos.tile = target;
-        auto& renderPos = registry_.get<RenderPos>(entity);
-        registry_.emplace<MoveTween>(
-            entity, MoveTween{renderPos.world, glm::vec2(target) * kTileWorldSize, 0.0f});
-        registry_.get<AnimatedSprite>(entity).moving = true;
     }
 
     input_.EndFrame();

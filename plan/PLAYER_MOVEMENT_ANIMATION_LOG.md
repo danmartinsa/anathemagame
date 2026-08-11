@@ -28,7 +28,7 @@ already shows what changed; this records the reasoning that produced it.
 
 ## Session status
 
-**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8. **Up next:** Chunk 9 (tween advance and RenderPos lerp).
+**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9. **Up next:** Chunk 10 (animation advance — idle/walk switch).
 
 ---
 
@@ -450,6 +450,57 @@ not required for this chunk).
 - Verified with a full rebuild: clean, and notably the `-Wunused-function`
   warning on `BlocksMove` carried since Chunk 6 is now gone — confirming
   it's actually being called, not just present.
+
+---
+
+## Chunk 9 — Tween advance and `RenderPos` lerp
+
+**Files:** `src/game/game.cpp`
+
+**What it does:** Each `Update`, for a player entity that currently has a
+`MoveTween`, advances `t` by `deltaTime / kMoveSeconds`, sets `RenderPos`
+to `glm::mix(from, to, min(t, 1))`, and — once `t` reaches 1 — snaps
+`RenderPos` exactly to `to`, removes `MoveTween`, and clears
+`AnimatedSprite.moving`. This is what makes the instant `GridPos` update
+from Chunk 8 actually visible as smooth motion, and — just as importantly
+— what releases the tween-lock so the next held key is read again once a
+step finishes.
+
+**Algorithm / data structure:** Normalized time, not elapsed time — `t`
+runs 0→1 regardless of frame rate, so a move always takes exactly
+`kMoveSeconds` (0.12f) of wall-clock time whether the frame rate is 30fps
+or 240fps; only the step size on `t` changes. `glm::mix(from, to, t)` is
+glm's standard linear interpolation primitive, used instead of hand-rolling
+`from + (to - from) * t`. The `min(t, 1.0f)` clamp inside the `mix` call
+guards against `RenderPos` overshooting `to` on a frame with an unusually
+large `deltaTime`; the explicit `renderPos.world = tween.to;` assignment on
+the completion branch is a belt-and-suspenders exact snap, not trusting
+floating point to land the lerp precisely on `to` at `t == 1.0`.
+
+**Design decisions:** Extended the same `registry_.view<...>()` loop from
+Chunk 8 rather than adding a second loop — the existing
+`if (registry_.all_of<MoveTween>(entity))` check just became an `if/else`:
+the `if` branch now does the tween-advance work; the `else` branch is
+Chunk 8's input-handling code, unchanged. `MoveTween` is removed via
+`registry_.remove<MoveTween>` (not left in place with an `active` flag) so
+component *presence* stays the single source of truth for "is this entity
+mid-move" everywhere else that already checks it (the tween-lock itself,
+and any future code that cares). Removing it mid-iteration is safe because
+`MoveTween` isn't one of the view's queried component types, so it can't
+invalidate the current view iteration.
+
+**Gotchas hit:**
+- `#include "game/components.h"` was added directly to `game.cpp`, but
+  `game.h` (included on line 1) already includes it — redundant, same
+  class of issue as Chunk 7's duplicate entt include. Removed.
+- A leftover blank line at the top of `Update`, from deleting the old
+  `(void)deltaTime;` placeholder now that `deltaTime` is genuinely used.
+  Removed.
+- Ran `.clang-format`, which reordered the two new glm includes
+  (`<glm/glm.hpp>` before `<glm/vec2.hpp>`, alphabetical within the
+  angle-bracket block) — pre-existing formatter behavior, not a manual
+  change this chunk.
+- Verified with a full rebuild: clean.
 
 ---
 
