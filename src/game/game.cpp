@@ -74,7 +74,7 @@ bool Game::Initialize(SDL_Renderer* renderer) {
     registry_.emplace<GridPos>(player, glm::ivec2{2, 2});
     registry_.emplace<RenderPos>(player, glm::vec2{2 * 16.0f, 2 * 16.0f});
     registry_.emplace<AnimatedSprite>(player,
-                                      engine::FrameAnimation{{"Player0_0_0", "Player1_0_0"}, 0.15f},
+                                      engine::FrameAnimation{{"Player0_0_0", "Player1_0_0"}, 0.06f},
                                       engine::FrameAnimation{{"Player0_0_0"}, 1.0f});
 
     return true;

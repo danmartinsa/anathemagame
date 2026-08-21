@@ -28,7 +28,7 @@ already shows what changed; this records the reasoning that produced it.
 
 ## Session status
 
-**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9, Chunk 10, Chunk 11, Chunk 12, Chunk 13. **Up next:** Chunk 14 (playtest against acceptance criteria — manual, all chunks).
+**Completed:** Chunk 0 through Chunk 14 — all chunks in the plan. Player Movement & Animation Testbed spec fully implemented and passing acceptance criteria.
 
 ---
 
