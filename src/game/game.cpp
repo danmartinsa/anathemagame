@@ -176,10 +176,22 @@ void Game::Render(SDL_Renderer* renderer) const {
             const bool wall = kFixtureMap[row][col] == '#';
             const char* name = wall ? "Wall_2_0" : "Floor_2_0";
             const engine::Atlas& tileAtlas = wall ? wallAtlas_ : floorAtlas_;
-            engine::DrawSprite(renderer, tileAtlas, name, SDL_FRect{screen.x, screen.y, size, size});
+            engine::DrawSprite(renderer, tileAtlas, name,
+                               SDL_FRect{screen.x, screen.y, size, size});
         }
     }
 
+    for (const auto entity : registry_.view<PlayerTag, RenderPos, AnimatedSprite>()) {
+        const auto& renderPos = registry_.get<RenderPos>(entity);
+        const auto& sprite = registry_.get<AnimatedSprite>(entity);
+        const std::string& frame = sprite.moving ? sprite.walk.Current() : sprite.idle.Current();
+        const engine::Atlas& playerAtlas =
+            frame.starts_with("Player0_") ? playerAtlas0_ : playerAtlas1_;
+
+        const glm::vec2 screen = camera_.WorldToScreen(renderPos.world);
+        const float size = kTileWorldSize * camera_.zoom();
+        engine::DrawSprite(renderer, playerAtlas, frame, SDL_FRect{screen.x, screen.y, size, size});
+    }
     engine::text::Draw(renderer, font_, 16.0f, 16.0f, SDL_Color{220, 214, 200, 255},
                        "FLESHGOLEM: ANATHEMA -- STAGE 0 ENGINE DEMO");
 

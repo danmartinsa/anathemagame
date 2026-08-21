@@ -28,7 +28,7 @@ already shows what changed; this records the reasoning that produced it.
 
 ## Session status
 
-**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9, Chunk 10, Chunk 11, Chunk 12. **Up next:** Chunk 13 (render the player sprite).
+**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9, Chunk 10, Chunk 11, Chunk 12, Chunk 13. **Up next:** Chunk 14 (playtest against acceptance criteria — manual, all chunks).
 
 ---
 
@@ -629,6 +629,60 @@ submission. Verified with a full rebuild (clean) and a manifest sanity
 check confirming `"Floor_2_0"`/`"Wall_2_0"` are real keys in
 `Floor.json`/`Wall.json` and both PNGs exist on disk, so `Atlas::Load`/
 `Find()` won't silently fail on a typo'd sprite name at runtime.
+
+---
+
+## Chunk 13 — Render the player sprite
+
+**Files:** `src/game/game.cpp`
+
+**What it does:** `Render` now draws the player entity on top of the
+fixture map, picking `walk.Current()`/`idle.Current()` by `moving` and
+resolving which of the two loaded player atlases that frame name lives
+in, at the player's interpolated `RenderPos`.
+
+**Algorithm / data structure:** A second, sibling `for` loop after the
+tile-map loop, querying `registry_.view<PlayerTag, RenderPos,
+AnimatedSprite>()` — read-only, since `Render` is a `const` method and
+EnTT's `const`-qualified `view()` overload hands back const component
+references automatically (confirmed by reading `registry.hpp` directly:
+the const overload requests `storage_for_type<const Type>` for every
+template argument, so `.get<RenderPos>(entity)` returns `const
+RenderPos&` even though the template argument itself isn't written
+`const`). `frame` is bound as `const std::string&` from a ternary between
+two `const std::string&`-returning calls (`FrameAnimation::Current()`) —
+C++'s conditional-operator rule that two same-type lvalue branches
+produce an lvalue result means this binds a genuine reference, no string
+copy. Atlas choice is a `frame.starts_with("Player0_")` prefix check
+(C++20 `std::string::starts_with`), safe as a two-way switch specifically
+because this dataset only ever produces the two frame strings set in
+`Initialize`.
+
+**Design decisions:** Screen/size math (`camera_.WorldToScreen` +
+`kTileWorldSize * camera_.zoom()`) is identical to the tile loop's, just
+fed `renderPos.world` instead of a `row`/`col` tile corner — keeping the
+player's on-screen scale consistent with one map tile. The new loop is
+a sibling of the tile-map loop, not nested inside it — both draw
+independently, tile loop first so the player paints on top.
+
+**Gotchas hit:**
+- Needed a second, more granular pass on *where exactly* to insert the
+  new loop — same class of ambiguity as Chunk 3's "where does Advance
+  go," resolved by showing the full `Render` body with the insertion
+  point marked explicitly (the blank line between the tile loop's
+  closing `}` and the `engine::text::Draw` call).
+- Minor formatting drift on submission: the blank line separating the
+  tile loop from the new player loop was dropped, so the two loops now
+  sit flush against each other, inconsistent with the rest of the
+  function's blank-line-separated statement groups. Flagged as
+  cosmetic-only, not fixed.
+- Verified with a full rebuild (clean) and a headless run
+  (`SDL_VIDEODRIVER=dummy`) confirming no crash in the new render path;
+  also confirmed `"Player0_0_0"`/`"Player1_0_0"` are real keys in
+  `Player0.json`/`Player1.json`. No Xvfb available in this environment,
+  so an actual on-screen visual check (sprite visible, walk frames
+  alternating, idle holding one frame) is still owed — worth doing
+  manually before/alongside Chunk 14's acceptance-criteria playtest.
 
 ---
 
