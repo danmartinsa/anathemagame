@@ -137,7 +137,8 @@ void Game::Update(float deltaTime) {
                     gridPos.tile = target;
                     auto& renderPos = registry_.get<RenderPos>(entity);
                     registry_.emplace<MoveTween>(
-                        entity, MoveTween{renderPos.world, glm::vec2(target) * kTileWorldSize, 0.0f});
+                        entity,
+                        MoveTween{renderPos.world, glm::vec2(target) * kTileWorldSize, 0.0f});
                     registry_.get<AnimatedSprite>(entity).moving = true;
                 }
             }
@@ -150,6 +151,9 @@ void Game::Update(float deltaTime) {
             sprite.idle.Advance(deltaTime);
             sprite.walk.Reset();
         }
+
+        auto& renderPos = registry_.get<RenderPos>(entity);
+        camera_.CenterOn(renderPos.world);
     }
 
     input_.EndFrame();

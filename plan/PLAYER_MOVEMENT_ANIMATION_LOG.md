@@ -28,7 +28,7 @@ already shows what changed; this records the reasoning that produced it.
 
 ## Session status
 
-**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9, Chunk 10. **Up next:** Chunk 11 (camera follow).
+**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9, Chunk 10, Chunk 11. **Up next:** Chunk 12 (render the fixture map).
 
 ---
 
@@ -554,6 +554,45 @@ for both branches of the moving-check, rather than re-fetched.
   control flow around a bug fix is itself a place new bugs get
   introduced — worth a careful second look at any condition touched
   incidentally while removing a `continue`/`break`.
+- Verified with a full rebuild after the fix: clean.
+
+---
+
+## Chunk 11 — Camera follow
+
+**Files:** `src/game/game.cpp`
+
+**What it does:** Each `Update`, after the player entity's `MoveTween`/
+animation handling, the camera's center snaps to that frame's
+`RenderPos`, so `Render`'s `WorldToScreen` calls always draw the player
+at the window center and the fixture room scrolls around them.
+
+**Algorithm / data structure:** Trivial by design — `camera_.CenterOn`
+was already written in Chunk 4 (`center_ = worldPos;`, an absolute
+snap-to-value, contrasted there with `Pan`'s relative delta). This chunk
+is just the call site: one `registry_.get<RenderPos>(entity)` fetch and
+one `camera_.CenterOn(renderPos.world)` call, placed inside the
+per-entity loop, after the animation-advance block, before the loop's
+closing brace.
+
+**Design decisions:** Follows `RenderPos` (the interpolated,
+currently-on-screen position), not `GridPos` (the sim's instantly-updated
+tile) — following `GridPos` would snap the camera a full tile ahead the
+instant a move starts, before the tween finishes; following `RenderPos`
+keeps the camera moving in lockstep with what's actually drawn. As the
+plan predicted, this chunk's real value isn't the one-liner itself but
+that it makes Chunk 9's lerp correctness visible — any subtle error in
+the tween math would now show up as camera jitter/drift instead of being
+silently invisible on a static view.
+
+**Gotchas hit:**
+- First submission placed the new `renderPos`/`CenterOn` code *after*
+  the `for` loop's closing `}` instead of inside it — one brace off from
+  the intended spot. `entity` is the range-`for` loop variable, scoped
+  only to the loop body, so this failed to compile:
+  `error: 'entity' was not declared in this scope; did you mean
+  'entt::entity'`. Fixed by moving the two lines above the loop's closing
+  brace, immediately after the animation block.
 - Verified with a full rebuild after the fix: clean.
 
 ---
