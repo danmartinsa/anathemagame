@@ -28,7 +28,7 @@ already shows what changed; this records the reasoning that produced it.
 
 ## Session status
 
-**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9. **Up next:** Chunk 10 (animation advance — idle/walk switch).
+**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9, Chunk 10. **Up next:** Chunk 11 (camera follow).
 
 ---
 
@@ -501,6 +501,60 @@ invalidate the current view iteration.
   angle-bracket block) — pre-existing formatter behavior, not a manual
   change this chunk.
 - Verified with a full rebuild: clean.
+
+---
+
+## Chunk 10 — Animation advance (idle/walk switch)
+
+**Files:** `src/game/game.cpp`
+
+**What it does:** Each `Update`, for the player entity, feeds `deltaTime`
+into whichever of `AnimatedSprite.walk`/`idle` matches the current
+`moving` flag, and resets the other one — so `walk.Current()` cycles
+between `Player0_0_0`/`Player1_0_0` while stepping, and `idle` holds a
+single frame while stationary.
+
+**Algorithm / data structure:** A plain flag-driven branch
+(`if (sprite.moving) { walk.Advance(...); idle.Reset(); } else { ... }`)
+placed after the existing `if (has MoveTween) {...} else {...}` block, so
+it runs unconditionally once per entity per frame regardless of which
+branch (or early-out) fired above it. Resetting the *inactive* animation
+each frame — rather than leaving it alone — keeps its `elapsed_`/`index_`
+from drifting while unused, so the next time it becomes active it starts
+from a clean, predictable frame instead of resuming mid-cycle from
+whenever it was last active.
+
+**Design decisions:** `idle`/`walk` stay two independent
+`engine::FrameAnimation` instances rather than one animation with a
+"hold frame 0 when idle" mode — teaching `FrameAnimation` about the
+game-specific concept of "moving" would break Chunk 3's design (pure
+data, zero knowledge of anything outside its own frame list/clock); the
+active/inactive decision belongs in `game.cpp`, where `moving` already
+lives. The `AnimatedSprite` reference is fetched once
+(`registry_.get<AnimatedSprite>(entity)`) after the `if/else` and reused
+for both branches of the moving-check, rather than re-fetched.
+
+**Gotchas hit:**
+- Placement landmine: the pre-existing `else` branch (Chunk 8's
+  move-intent code) used two early `continue` statements
+  (`if (direction == {0,0}) continue;`, `if (BlocksMove(target))
+  continue;`). Left as-is, either `continue` would skip straight to the
+  next entity and silently skip the new animation-advance code appended
+  after the `if/else`. Fixed by converting both into nested `if`s so
+  every path through the `else` branch falls through to the trailing
+  animation step instead of exiting the loop iteration early.
+- While making that `continue`→nested-`if` conversion, the `BlocksMove`
+  check's polarity got flipped: first submission read
+  `if (BlocksMove(target)) { commit move }` — backwards, since
+  `BlocksMove` returns `true` when movement is illegal (wall or
+  out-of-bounds), so the player could only "move" into blocked tiles and
+  stood still on open floor. Caught on review (not by the compiler — it's
+  a valid, warning-free boolean expression) and fixed to
+  `if (!BlocksMove(target))`. A reminder that restructuring
+  control flow around a bug fix is itself a place new bugs get
+  introduced — worth a careful second look at any condition touched
+  incidentally while removing a `continue`/`break`.
+- Verified with a full rebuild after the fix: clean.
 
 ---
 

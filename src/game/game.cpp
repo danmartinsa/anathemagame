@@ -130,17 +130,25 @@ void Game::Update(float deltaTime) {
                     break;
                 }
             }
-            if (direction == glm::ivec2{0, 0}) continue;
-
-            auto& gridPos = registry_.get<GridPos>(entity);
-            const glm::ivec2 target = gridPos.tile + direction;
-            if (BlocksMove(target)) continue;
-
-            gridPos.tile = target;
-            auto& renderPos = registry_.get<RenderPos>(entity);
-            registry_.emplace<MoveTween>(
-                entity, MoveTween{renderPos.world, glm::vec2(target) * kTileWorldSize, 0.0f});
-            registry_.get<AnimatedSprite>(entity).moving = true;
+            if (direction != glm::ivec2{0, 0}) {
+                auto& gridPos = registry_.get<GridPos>(entity);
+                const glm::ivec2 target = gridPos.tile + direction;
+                if (!BlocksMove(target)) {
+                    gridPos.tile = target;
+                    auto& renderPos = registry_.get<RenderPos>(entity);
+                    registry_.emplace<MoveTween>(
+                        entity, MoveTween{renderPos.world, glm::vec2(target) * kTileWorldSize, 0.0f});
+                    registry_.get<AnimatedSprite>(entity).moving = true;
+                }
+            }
+        }
+        auto& sprite = registry_.get<AnimatedSprite>(entity);
+        if (sprite.moving) {
+            sprite.walk.Advance(deltaTime);
+            sprite.idle.Reset();
+        } else {
+            sprite.idle.Advance(deltaTime);
+            sprite.walk.Reset();
         }
     }
 
