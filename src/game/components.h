@@ -21,6 +21,10 @@ struct MoveTween {
     float t = 0.0f;
 };
 
+struct MoveCooldown {
+    float remaining = 0.0f;
+};
+
 struct AnimatedSprite {
     engine::FrameAnimation walk;
     engine::FrameAnimation idle;

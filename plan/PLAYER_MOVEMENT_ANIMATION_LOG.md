@@ -686,4 +686,59 @@ independently, tile loop first so the player paints on top.
 
 ---
 
+## Chunk 14 — Playtest against acceptance criteria
+
+**Files:** `src/game/game.cpp` (one-line tuning fix)
+
+**What it does:** Manual playtest of the built app against the six
+acceptance criteria in `docs/PLAYER_MOVEMENT_ANIMATION_TESTBED.md` §4.
+Five passed immediately (fixture room + player visible on launch,
+8-directional stepping, wall collision as a no-op, smooth fixed-duration
+tweening, camera follow). The sixth — walk/idle frame alternation — failed
+on first playtest: the player sprite never alternated between
+`Player0_0_0`/`Player1_0_0` while moving, always showing the first frame.
+
+**Root cause:** `kMoveSeconds` (0.12f, how long each step's tween — and
+therefore `moving == true` — lasts) and walk's `frameSeconds` (0.15f, how
+much accumulated time `FrameAnimation::Advance` needs to flip a frame)
+were mutually incompatible as literal defaults, even though both values
+came directly from the testbed doc's own examples. Traced frame-by-frame:
+over one step's ~7 `Update` calls, `walk.elapsed_` accumulates up to
+roughly `kMoveSeconds` (~0.12s) — just short of the 0.15s flip threshold —
+and then, the instant the tween completes, the same `Update` call sets
+`moving = false` and the shared animation code (Chunk 10) immediately
+calls `walk.Reset()`, wiping that progress before it could ever cross the
+threshold. This repeats every single step, forever, regardless of how
+long a direction is held — not a logic bug (every chunk's code matched
+its spec exactly), a tuning mismatch between two "tune by feel" numbers.
+
+**Design decisions:** Fixed by lowering walk's `frameSeconds` from
+`0.15f` to `0.06f` (game.cpp:77) — small enough that at least one frame
+flip comfortably fits inside a single `kMoveSeconds` (0.12s) step, so
+alternation is visible even on a single tap, not just during sustained
+movement. Left `kMoveSeconds` untouched rather than lengthening it,
+since 0.12s was already passing the "fixed, short duration ~0.1-0.15s,
+snappy feel" criterion and slowing it down would have traded one passing
+criterion for another.
+
+**Gotchas hit:**
+- The bug was invisible to every prior chunk's review (compile-clean,
+  logic matched spec exactly at each step) because it's an emergent
+  interaction between two independently-reasonable constants, only
+  observable by actually running the app — exactly the kind of thing
+  code review and headless smoke-testing can't catch, and the entire
+  reason this chunk exists as a mandatory manual step.
+- Verified via full rebuild (clean) plus the user's own manual playtest
+  confirming all six acceptance criteria now pass.
+
+---
+
+**Session complete.** All 15 chunks (0-14) of
+`plan/PLAYER_MOVEMENT_ANIMATION_PLAN.md` are implemented, reviewed, and
+verified. The Player Movement & Animation Testbed
+(`docs/PLAYER_MOVEMENT_ANIMATION_TESTBED.md`) is fully built and passing
+its acceptance criteria.
+
+---
+
 *Entries appended below as we go, in chunk order.*

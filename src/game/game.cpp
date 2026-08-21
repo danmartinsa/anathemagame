@@ -27,6 +27,7 @@ bool BlocksMove(glm::ivec2 tile) {
 
 constexpr float kTileWorldSize = 16.0f;
 constexpr float kMoveSeconds = 0.12f;
+constexpr float kMoveRepeatDelay = 0.08f;
 
 constexpr glm::ivec2 kMoveDirections[8] = {
     {0, -1}, {1, -1}, {1, 0}, {1, 1}, {0, 1}, {-1, 1}, {-1, 0}, {-1, -1},
@@ -125,6 +126,13 @@ void Game::Update(float deltaTime) {
                 renderPos.world = tween.to;
                 registry_.remove<MoveTween>(entity);
                 registry_.get<AnimatedSprite>(entity).moving = false;
+                registry_.emplace<MoveCooldown>(entity, MoveCooldown{kMoveRepeatDelay});
+            }
+        } else if (registry_.all_of<MoveCooldown>(entity)) {
+            auto& cooldown = registry_.get<MoveCooldown>(entity);
+            cooldown.remaining -= deltaTime;
+            if (cooldown.remaining <= 0.0f) {
+                registry_.remove<MoveCooldown>(entity);
             }
         } else {
             glm::ivec2 direction{0, 0};
