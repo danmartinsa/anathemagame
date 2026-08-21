@@ -28,7 +28,7 @@ already shows what changed; this records the reasoning that produced it.
 
 ## Session status
 
-**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9, Chunk 10, Chunk 11. **Up next:** Chunk 12 (render the fixture map).
+**Completed:** Chunk 0, Chunk 1, Chunk 2, Chunk 3, Chunk 4, Chunk 5, Chunk 6, Chunk 7, Chunk 8, Chunk 9, Chunk 10, Chunk 11, Chunk 12. **Up next:** Chunk 13 (render the player sprite).
 
 ---
 
@@ -594,6 +594,41 @@ silently invisible on a static view.
   'entt::entity'`. Fixed by moving the two lines above the loop's closing
   brace, immediately after the animation block.
 - Verified with a full rebuild after the fix: clean.
+
+---
+
+## Chunk 12 — Render the fixture map
+
+**Files:** `src/game/game.h`, `src/game/game.cpp`
+
+**What it does:** `Render` now draws the actual 10×8 fixture room —
+`Wall_2_0` on `'#'` cells, `Floor_2_0` on `'.'` cells — instead of the
+Stage 0 demo's 40×40 `tile_a`/`tile_b` checkerboard.
+
+**Algorithm / data structure:** Same double-loop-plus-`WorldToScreen`
+shape as the Stage 0 demo, repointed at real data: loop bounds become
+`kMapW`/`kMapH` (the fixture map's actual dimensions), tile scale becomes
+`kTileWorldSize` (16.0f — the same constant `Update` already scales
+`GridPos`/`MoveTween` by, so the drawn room and the walkable grid agree),
+and the per-cell sprite choice becomes `kFixtureMap[row][col] == '#'`
+instead of `(row + col) % 2` — the exact same wall-check `BlocksMove`
+already uses, so "what's drawn as a wall" and "what blocks movement"
+read the identical source of truth.
+
+**Design decisions:** Floor and wall art live in two separate atlases
+(`floorAtlas_`, `wallAtlas_`), loaded from `Objects/Floor.png`/`.json` and
+`Objects/Wall.png`/`.json` respectively — the same "two sheets, pick per
+cell" situation as the player's paired `Player0`/`Player1` atlases from
+Chunk 7, just driven by the wall/floor flag instead of animation frame.
+The Stage 0 placeholder (`atlas_`, `MakePlaceholder`, `tile_a`/`tile_b`)
+is left in place, now unused by `Render` — deliberately not deleted, since
+cleaning up superseded scaffolding isn't part of this chunk's scope.
+
+**Gotchas hit:** None — matched the walkthrough exactly on the first
+submission. Verified with a full rebuild (clean) and a manifest sanity
+check confirming `"Floor_2_0"`/`"Wall_2_0"` are real keys in
+`Floor.json`/`Wall.json` and both PNGs exist on disk, so `Atlas::Load`/
+`Find()` won't silently fail on a typo'd sprite name at runtime.
 
 ---
 

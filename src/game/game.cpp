@@ -65,6 +65,10 @@ bool Game::Initialize(SDL_Renderer* renderer) {
                                         "assets/sprites/dawnlike/Characters/Player0.json");
     playerAtlas1_ = engine::Atlas::Load(renderer, "assets/sprites/dawnlike/Characters/Player1.png",
                                         "assets/sprites/dawnlike/Characters/Player1.json");
+    floorAtlas_ = engine::Atlas::Load(renderer, "assets/sprites/dawnlike/Objects/Floor.png",
+                                      "assets/sprites/dawnlike/Objects/Floor.json");
+    wallAtlas_ = engine::Atlas::Load(renderer, "assets/sprites/dawnlike/Objects/Wall.png",
+                                     "assets/sprites/dawnlike/Objects/Wall.json");
     const entt::entity player = registry_.create();
     registry_.emplace<PlayerTag>(player);
     registry_.emplace<GridPos>(player, glm::ivec2{2, 2});
@@ -163,17 +167,16 @@ void Game::Render(SDL_Renderer* renderer) const {
     SDL_SetRenderDrawColor(renderer, 10, 10, 15, 255);
     SDL_RenderClear(renderer);
 
-    constexpr int kGridSize = 40;
-    constexpr float kTileSize = 32.0f;
-
-    for (int row = 0; row < kGridSize; ++row) {
-        for (int col = 0; col < kGridSize; ++col) {
-            const glm::vec2 world{static_cast<float>(col) * kTileSize,
-                                  static_cast<float>(row) * kTileSize};
+    for (int row = 0; row < kMapH; ++row) {
+        for (int col = 0; col < kMapW; ++col) {
+            const glm::vec2 world{static_cast<float>(col) * kTileWorldSize,
+                                  static_cast<float>(row) * kTileWorldSize};
             const glm::vec2 screen = camera_.WorldToScreen(world);
-            const float size = kTileSize * camera_.zoom();
-            const char* name = ((row + col) % 2 == 0) ? "tile_a" : "tile_b";
-            engine::DrawSprite(renderer, atlas_, name, SDL_FRect{screen.x, screen.y, size, size});
+            const float size = kTileWorldSize * camera_.zoom();
+            const bool wall = kFixtureMap[row][col] == '#';
+            const char* name = wall ? "Wall_2_0" : "Floor_2_0";
+            const engine::Atlas& tileAtlas = wall ? wallAtlas_ : floorAtlas_;
+            engine::DrawSprite(renderer, tileAtlas, name, SDL_FRect{screen.x, screen.y, size, size});
         }
     }
 

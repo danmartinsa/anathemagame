@@ -33,6 +33,8 @@ class Game final : public engine::GameInterface {
     engine::Atlas atlas_;
     engine::Atlas playerAtlas0_;
     engine::Atlas playerAtlas1_;
+    engine::Atlas floorAtlas_;
+    engine::Atlas wallAtlas_;
     entt::registry registry_;
     TTF_Font* font_ = nullptr;
 };
