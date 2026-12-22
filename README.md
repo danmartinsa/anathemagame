@@ -77,8 +77,11 @@ and SDL3_ttf are used when found; otherwise they are fetched and built from sour
 
 | Document | Contents |
 |----------|----------|
-| [`docs/GDD.md`](docs/GDD.md) | Game design v0.2 — start here. Covers the prototype, 1.0 scope, and what changed from v0.1 |
-| [`docs/TECHNICAL_MASTER_PLAN.md`](docs/TECHNICAL_MASTER_PLAN.md) | Architecture, core systems, and staged roadmap for GDD v0.2. Where they disagree on a rule, the GDD wins |
+| [`docs/GDD.md`](docs/GDD.md) | Game design v0.3 — start here. Rules, prototype, 1.0 scope, and what changed |
+| [`docs/COMBAT_FLOW.md`](docs/COMBAT_FLOW.md) | How a fight should play, the simulated odds, and what to test |
+| [`docs/ENEMIES.md`](docs/ENEMIES.md) | The twelve enemies: stats, behavior, tells, counters, and later ideas |
+| [`docs/LEVELS.md`](docs/LEVELS.md) | The prototype map and ten levels: layouts, exploration, enemy placement |
+| [`docs/TECHNICAL_MASTER_PLAN.md`](docs/TECHNICAL_MASTER_PLAN.md) | Architecture, core systems, and staged roadmap for GDD v0.3. Where they disagree on a rule, the GDD wins |
 | [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md), [`docs/TECH_CORE_SYSTEMS.md`](docs/TECH_CORE_SYSTEMS.md) | Superseded by the master plan; kept for history |
 
 ## Status
