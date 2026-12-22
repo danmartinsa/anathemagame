@@ -1,11 +1,17 @@
 # FLESHGOLEM: ANATHEMA — Game Design Document
 
-**Version:** 0.1 (internal draft)
+**Version:** 0.2 (internal draft)
 **Genre:** Turn-based tactical RPG / extraction roguelite
 **Perspective:** Overhead grid, square tiles
 **Primary reference:** Quasimorph. Secondary: XCOM (limb/aim economy), Darkwood (tone), Project Zomboid (body simulation depth)
 **Platform target:** PC (Linux/Windows), keyboard + mouse
 **Engine:** Custom C++20 / SDL3
+**Project goal:** hobby project first; commercial release if the prototype passes its test (§17.1)
+
+Numbers marked † are starting values for the prototype, not final balance.
+Section numbers match v0.1 so references from the technical docs still resolve.
+Changes from v0.1 are listed in [Appendix A](#appendix-a--changes-from-v01); ideas
+moved past 1.0 are in [Appendix B](#appendix-b--after-10).
 
 ---
 
@@ -27,7 +33,7 @@
 14. [Time, Death & Permanence](#14-time-death--permanence)
 15. [UI & UX](#15-ui--ux)
 16. [Audio Direction](#16-audio-direction)
-17. [Content Scope for 1.0](#17-content-scope-for-10)
+17. [Scope: Prototype and 1.0](#17-scope-prototype-and-10)
 18. [Design Risks & Open Questions](#18-design-risks--open-questions)
 
 ---
@@ -37,12 +43,12 @@
 ### 1.1 Pitch
 
 A turn-based tactical roguelite set in a decaying medieval world. You are a heretic
-surgeon — part scholar, part predator — who raids castles, mage towers, villages, and
-beast warrens not for gold, but for **flesh**. Everything you kill is a potential donor.
-You graft what you take onto your own body: a knight's conditioned arm, a wolf's jaw,
-a mage's conducting hands, a wyrm's scaled hide. Between raids you retreat to your
-hidden lair to operate on yourself, brew serums from harvested organs, forge and repair
-equipment, and research techniques from your grimoire.
+surgeon — part scholar, part predator — who raids villages, bandit camps, beast
+warrens, and crypts not for gold, but for **flesh**. Everything you kill is a
+potential donor. You graft what you take onto your own body: a soldier's conditioned
+arm, a wolf's jaw, a revenant's tireless legs. Between raids you retreat to your
+hidden lair to operate on yourself, brew serums from harvested organs, and repair
+your gear.
 
 You do not level up. You are **assembled**.
 
@@ -52,24 +58,24 @@ Every feature must serve at least one pillar. Features serving none get cut.
 
 | # | Pillar | Meaning |
 |---|--------|---------|
-| P1 | **The body is the build** | No XP, no classes, no skill trees on the character. All player power comes from grafted flesh, equipment, and researched technique. The character sheet *is* the anatomy diagram. |
-| P2 | **Harvest is the reward** | Loot is secondary. The most valuable thing any enemy carries is itself. Combat decisions should constantly weigh "kill efficiently" against "kill *carefully* so the parts survive." |
-| P3 | **Everything decays** | Flesh rots, equipment breaks, wounds fester, heat rises, the world escalates. Stasis is death. The player is always triaging. |
-| P4 | **Adaptation fantasy, not power fantasy** | The player should feel like a careful craftsperson operating at the edge of what is survivable. Wins come from preparation and creative self-modification, not from stat inflation. |
-| P5 | **Legible consequences** | Turn-based, deterministic where possible. Every action has a clear, inspectable outcome. Randomness exists in generation and hit resolution, never in rules. |
+| P1 | **The body is the build** | No XP, no classes, no character skill tree. Power comes from grafted flesh, equipment, and researched technique. The character sheet *is* the anatomy diagram. |
+| P2 | **Harvest is the reward** | The most valuable thing any enemy carries is itself. Combat constantly weighs "kill quickly" against "kill *carefully* so the parts survive." |
+| P3 | **Everything decays** | Flesh rots, equipment breaks, wounds fester, the world escalates. The player is always triaging. |
+| P4 | **Adaptation fantasy, not power fantasy** | The player is a careful craftsperson at the edge of what is survivable. Wins come from preparation and self-modification, not stat inflation. |
+| P5 | **Legible consequences** | Every action has a clear, inspectable outcome. Dice are used only for generation, hit resolution, and surgery, and the odds are always shown first. Nothing permanent happens without a warning. |
 
 ### 1.3 Player fantasy
 
 "I know what this raid demands. I have grafted the right body for it. What I bring back
 will make the next body possible." The horror is ambient — the player *is* the monster
-the villagers whisper about, and the game never lets them forget it, but never punishes
-them morally with mechanics. The judgment is aesthetic, not systemic.
+the villagers whisper about. The game never lets them forget it, but never moralizes
+through mechanics. The judgment is aesthetic, not systemic.
 
 ### 1.4 What this game is not
 
-- Not a colony sim: the lair is a workshop, not a settlement to defend (lair discovery is a fail-forward event, not a tower defense).
-- Not a story-driven RPG: narrative is environmental and systemic. No dialogue trees in v1.0.
-- Not a grand-strategy layer: the world map is a target list with pressure mechanics, not a conquest map.
+- Not a colony sim: the lair is a workshop, not a settlement to defend.
+- Not a story-driven RPG: narrative is environmental and systemic. No dialogue trees.
+- Not a grand-strategy layer: the world map is a target list with pressure mechanics.
 
 ---
 
@@ -77,25 +83,23 @@ them morally with mechanics. The judgment is aesthetic, not systemic.
 
 ### 2.1 Setting
 
-A late-medieval European analog, roughly a duchy-sized region — three or four days'
-travel across. The Great Plague ended a generation ago and broke everything: the
-kingdom fractured, the Church lost its monopoly on defining what is human, and the
-line between medicine and sorcery collapsed in the plague hospitals. Flesh-work —
-the grafting of living tissue between bodies — emerged from that collapse. The Church
-burns practitioners. Nobles fund them in secret. You are the most advanced one alive,
-and you experiment only on yourself.
+A late-medieval European analog, roughly a duchy-sized region. The Great Plague ended
+a generation ago and broke everything: the kingdom fractured, the Church lost its
+monopoly on defining what is human, and the line between medicine and sorcery
+collapsed in the plague hospitals. Flesh-work — the grafting of living tissue between
+bodies — emerged from that collapse. The Church burns practitioners. Nobles fund them
+in secret. You are the most advanced one alive, and you experiment only on yourself.
 
-**No high fantasy.** Magic is rare, contested, industrial-feeling where it exists
-(bound constructs, warded doors, alchemical light). No glowing swords. No chosen one.
+**No high fantasy.** Magic is rare and contested. No glowing swords. No chosen one.
 
 ### 2.2 The region (world map anchors)
 
-- **The Weald** — old forest, beast warrens, the player's hidden lair.
-- **Three villages** — Marsh End, Cobb's Ford, Aldergate. Sources of common flesh, food, and low-grade materials. Raiding them raises Heat fastest.
-- **Greyspire Castle** — seat of the local lord. Gatehouse and interior are separate raid locations.
-- **The Monastery of the Closed Eye** — its crypt predates the order. Source of undead flesh and the Church's attention.
-- **Vessig's Tower** — a living mage's tower. Constructs, apprentices, arcane materials.
-- **The Sunken Lair** — a *dead* mage's lair, half-flooded. Endgame location; the previous flesh-mage worked here, and what he left is still moving.
+- **The Weald** — old forest, bandit camps, beast warrens, the player's hidden lair.
+- **Three villages** — Marsh End, Cobb's Ford, Aldergate. Common flesh and low-grade materials. Raiding them raises Heat fastest.
+- **The Monastery of the Closed Eye** — its crypt predates the order. Source of undead flesh. Below it, sealed, is the workshop of the flesh-worker who came before you. What he left is still moving.
+
+Greyspire Castle and Vessig's Tower are visible on the map but closed in 1.0
+([Appendix B](#appendix-b--after-10)).
 
 ### 2.3 Tone references
 
@@ -113,214 +117,276 @@ harder than fountains of blood.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                                                             │
 │   LAIR PHASE                    RAID PHASE                  │
 │   (slow, methodical)            (tense, turn-based)         │
 │                                                             │
 │   heal / rest          ──►      travel (advances time)      │
 │   graft flesh                   infiltrate (stealth start)  │
-│   brew serums                   fight / avoid / manipulate  │
+│   brew serums                   fight / avoid               │
 │   craft & repair gear           HARVEST flesh & organs      │
 │   research grimoire             loot equipment & reagents   │
 │   choose next target   ◄──      EXTRACT (carry-limited)     │
-│                                                             │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 ### 3.1 Loop cadence
 
-- One full loop (lair → raid → return) represents 2–6 in-game days.
-- A raid is 15–40 minutes of real time. A lair phase is 5–15 minutes.
-- A full run (campaign) to the final location: 15–30 hours first time.
+| Unit | Target |
+|------|--------|
+| Raid | 10–20 minutes real time |
+| Lair phase | 3–6 minutes real time |
+| One loop | 3–4 in-game days (§14.1) |
+| Full run | 10–14 loops, **3–5 hours**, about 30–45 in-game days |
+
+Runs are short because this is a roguelite: replaying with a different body is the
+point, and losing a run must not cost a week of evenings.
 
 ### 3.2 The three currencies of every decision
 
-1. **Time** — flesh degrades, wounds fester, the world escalates on the calendar.
-2. **Body integrity** — HP is distributed across parts; damage has location.
-3. **Carry weight** — you cannot take everything. A wolf carcass is 40 kg. Choose.
+1. **Time** — flesh spoils, rejection climbs, the world escalates.
+2. **Body integrity** — damage has location, and location is your build.
+3. **Carry weight** — you cannot take everything. Choose.
 
 ### 3.3 Failure forward
 
-Failed raids still return *something* (whatever was harvested before retreat). Retreat
-is always mechanically available from the entry zone. The punishing outcomes are being
-**broken** (near-death; see §14) or **losing time** while carrying nothing.
+A retreat keeps everything harvested so far. Retreat is always available from the
+entry zone unless an alarm has changed the exits, which is announced when it happens.
+The punishing outcome is being **broken** (§14.2).
 
 ---
 
 ## 4. The Body Schema
 
 The player character has **no base stats**. Every capability is derived from what
-occupies the body's slots. This is the character sheet, the equipment screen, and the
-health readout, all at once.
+occupies the body's slots. This is the character sheet and the health readout at once.
 
-### 4.1 External graft slots (16)
+v0.1 had 33 slots (its tables said 31). 1.0 has **16**: enough to read as an anatomy,
+few enough that every slot changes how you play. Left/right organ pairs share one slot.
+
+### 4.1 External graft slots (8)
 
 | Slot | Count | Governs |
 |------|-------|---------|
-| Head | 1 | Perception radius, bite attacks (if jawed flesh), critical-hit vulnerability |
-| Neck | 1 | Bleed-out speed, vocal abilities, decapitation resistance |
-| Shoulder L/R | 2 | Carry capacity, charge attacks, armor mounting |
-| Arm L/R | 2 | Melee damage, weapon requirements (2-handed needs both arms functional) |
-| Hand L/R | 2 | Grip (weapon quality usable), fine work (lockpicking, field surgery), claw attacks |
-| Torso | 1 | Total HP pool contribution (largest), organ protection, armor core |
-| Hip & Groin | 1 | Movement AP cost, balance (knockdown resistance) |
-| Thigh L/R | 2 | Sprint, kick attacks, carry capacity |
-| Shin L/R | 2 | Move speed, silence of movement |
-| Foot L/R | 2 | Terrain penalty reduction, climbing, silence |
+| Head | 1 | Accuracy, bite attacks (if jawed) |
+| Torso | 1 | Largest share of Vitality, organ protection, armor core |
+| Arm L/R | 2 | Melee damage, carry capacity, two-handed weapons (needs both) |
+| Hand L/R | 2 | Grip, fine work (surgery, locks), claw attacks |
+| Leg L/R | 2 | Move cost, noise, sprint, knockdown resistance |
 
-### 4.2 Internal organ slots (15)
+### 4.2 Internal organ slots (8)
 
-| Organ | Count | Governs |
-|-------|-------|---------|
-| Heart | 1 | Stamina regeneration per turn, bleed-out timer, serum circulation speed |
-| Lungs | 2 | Sprint duration, resistance to gas/smoke, underwater turns |
-| Liver | 1 | Toxin processing, serum side-effect severity, alcohol/venom resistance |
-| Stomach | 1 | What can be eaten (raw flesh? carrion?), food efficiency |
-| Kidneys | 2 | Passive toxin bleed-off rate, serum duration |
-| Spleen | 1 | Infection resistance, blood quality (affects Binding Ichor brewed from own blood) |
-| Spine (upper/mid/lower) | 3 | Paralysis thresholds, twist attacks, load-bearing |
-| Eyes | 2 | Vision range, night vision, accuracy at range |
-| Ears | 2 | Sound detection radius, initiative bonus |
-| Brain stem | 1 | **Never replaceable.** The self. Damage here = death regardless of mode |
-| Vocal tract | 1 | Mimicry (lure guards), beast calls, intimidation |
+| Organ | Governs |
+|-------|---------|
+| Heart | Stamina regeneration, bleed rate, serum onset |
+| Lungs | Sprint duration, gas/smoke resistance |
+| Liver | Toxin resistance, serum side-effect severity |
+| Kidneys | Serum duration |
+| Spleen | Rejection rate, infection resistance |
+| Spine | Carry capacity, stun resistance |
+| Eyes | Vision range, dark vision |
+| Ears | Hearing radius, initiative |
+
+The brain is not a slot. It is the self: never grafted, never targeted.
+
+**Prototype subset (8):** Head, Torso, Arm L/R, Leg L/R, Heart, Spleen. Arms include
+hands in the prototype.
 
 ### 4.3 Part state
 
-Every part (slot occupant) tracks:
+- **HP** — short-term damage. At 0 the part stops working until treated at the lair.
+- **Condition %** — long-term quality, set at harvest and worn down by spoilage, poor surgery, infection, and being reduced to 0 HP (−10% each time).
+- **Rejection %** — grafted parts only (§5.4).
+- **Scarred** — the slot is an empty stump. Graftable, but new parts start at −15% condition.
 
-- **HP** — local hit points. At 0, the part is *destroyed* (arm: useless; heart: death).
-- **Condition %** — long-term quality. Degrades with damage taken, poor surgery, rejection, and time (slowly). Below 30%: impaired (stat output halved). Below 10%: **necrotic** — deals systemic infection damage each day until removed or treated.
-- **Rejection %** — only for grafted (non-native) parts. See §5.4.
-- **Scarred flag** — parts lost to the broken state leave scarred stumps: graftable, but grafts there start at −15% condition.
+| Condition | Band | Stat contribution |
+|-----------|------|-------------------|
+| 60–100% | **Sound** | 100% |
+| 30–59% | **Worn** | 75% |
+| 10–29% | **Impaired** | 50% |
+| below 10% | **Necrotic** | 0%, and starts an infection (§7.5) until removed |
 
 ### 4.4 Derived stats (computed, never stored)
 
-`MaxHP`, `AP per turn`, `Carry capacity`, `Move cost`, `Melee damage bonus`,
-`Accuracy`, `Perception radius`, `Noise per step`, `Conspicuousness`,
-`Toxin resistance`, `Infection resistance`, `Stamina regen`.
+`Vitality`, `AP per turn`, `Carry capacity`, `Move cost`, `Melee damage`, `Accuracy`,
+`Vision`, `Hearing`, `Noise per step`, `Conspicuousness`, `Regen`, `Toxin resistance`,
+`Infection resistance`.
 
-Each is a sum/formula over the contributing parts' stats × condition. **Design rule:**
-any derived stat must be explainable in one tooltip: "Move cost 0.9 AP = base 1.0 ×
-(wolf thighs 0.85) × (human shins 1.05)".
+**One rule for all of them:** stat = human baseline + the sum of each part's modifier
+× its condition band. Nothing multiplies anything else, so every stat fits in one
+tooltip: "Melee +3 = predator arm +2, conditioned arm +1."
+
+The band reduces bonuses. A part below Sound also loses the same share of the function
+its slot provides, listed as a penalty line in the tooltip.
+
+**Baseline† (all-native common human):** Vitality 30, AP 6, carry 40 kg, move 1 AP,
+melee +0, accuracy 70%, vision 9, noise 3, Conspicuousness 0, regen 3 HP/part/day.
+
+**Part HP†:** Head 10, Torso 20, Arm 12, Leg 14, organs 6.
+
+**Rounding:** AP per turn and move cost round to the nearest 0.25 after everything is
+summed. A move never costs less than 0.5 AP. A diagonal adds 0.5 AP.
 
 ### 4.5 Conspicuousness
 
-A 0–100 derived stat: how obviously inhuman you look. Human flesh contributes 0;
-predator limbs ~8 each; visible chimeric parts ~20. Affects:
+0–100: how obviously inhuman you look. External parts only: human 0, undead 6 each†,
+predator 10 each†.
 
-- Guard detection radius multiplier (§8).
-- Village vendor access (above 40, villages are raid-only — no trade).
-- Certain enemy behaviors (dogs panic; zealots enter frenzy).
+- Enemy vision range is multiplied by `1 + Conspicuousness / 100`.
+- Above 40, the fence at Cobb's Ford refuses to trade.
+- Dogs panic or attack on sight above 40.
 
-Clothing/armor can mask up to 30 points at a movement penalty (heavy cloak).
+A heavy cloak masks up to 30 points for +0.25 AP per move.
 
 ---
 
 ## 5. The Flesh System
 
-The central gimmick. Every living (or once-living) enemy is a parts catalog.
+The central gimmick. Every enemy is a parts catalog.
 
 ### 5.1 Flesh types
 
-| Type | Sources | Str | Resil | Regen | Rejection | Signature traits |
-|------|---------|-----|-------|-------|-----------|------------------|
-| **Human (common)** | Peasants, bandits | ▪▪ | ▪▪ | ▪▪▪ | Low | Baseline. Cheap to maintain. Conspicuousness 0. |
-| **Human (conditioned)** | Soldiers, knights, monks | ▪▪▪ | ▪▪▪ | ▪▪ | Low | +Str/Resil over common. Knights' parts arrive damaged (you fought them). |
-| **Predator** | Wolf, bear, lynx | ▪▪▪▪ | ▪▪▪ | ▪▪ | Medium | High Str. Jaw = bite attack. **Rage instinct:** below 25% total HP, forced +damage/−defense stance unless resisted. |
-| **Prey** | Deer, pig, goat | ▪ | ▪ | ▪▪▪▪▪ | Low | Outstanding regen, light weight. Fails under load (breaks first when overloaded). |
-| **Avian** | Eagle, vulture, crow | ▪ | ▪ | ▪▪▪ | Medium | Hollow bones: −weight, −fall damage. Eyes: best-in-slot vision. Talon hands. |
-| **Reptile** | Serpents, cave lizards | ▪▪ | ▪▪▪▪ | ▪ | Medium | Scales: slash resist. Venom immunity. **Cold-sluggish:** −1 AP in cold environments. |
-| **Undead** | Crypt revenants | ▪▪ | ▪▪▪▪ | none | High | Never regenerates, never fatigues, feels no pain (no impairment until destroyed). Carrion smell: dogs detect at 2× range. |
-| **Magical beast** | Chimeras, bound wyrms | ▪▪▪▪▪ | ▪▪▪▪ | ▪▪▪ | High | Best raw stats. **Unstable:** each week, small chance of mutation (roll on mutation table — can be good). |
-| **Mage** | Apprentices, tower mages | ▪▪ | ▪▪ | ▪▪ | Very high | The only flesh that conducts arcane force. Required for any casting-adjacent ability. Goes **dormant** without Arcane Conductant upkeep. |
+Three types in 1.0, each with donors in the roster (§11.2). **A flesh type may not
+ship unless at least two enemies supply it.**
+
+| Type | Donors | Strength | Weakness | Rejection/day† |
+|------|--------|----------|----------|----------------|
+| **Human** (common, conditioned) | Villagers, militia, brigands, hired swords, zealots | Works with all gear, invisible in a crowd. Conditioned parts add modest bonuses. | No special actions | 1% |
+| **Predator** | War dogs, wolves, bears | High damage, speed, natural weapons, dark vision | Conspicuous, clumsy with tools. **Rage instinct:** below 25% Vitality, +2 melee but you cannot Guard | 6% |
+| **Undead** | Revenants, the Unfinished One | Never tires, feels no pain, does not bleed | **Never regenerates:** must be stitched at the lair with materials. Dogs smell it at 2× range | 8% |
+
+**Prototype part modifiers†** (compared with a common human part):
+
+| Slot | Conditioned human | Predator | Undead |
+|------|-------------------|----------|--------|
+| Head | +5% accuracy | **Bite** (5 pierce, bleed 2, 2 AP), −5% accuracy | Immune to Stun |
+| Torso | +3 Vitality | +4 Vitality, −1 noise | +6 Vitality, 0 regen |
+| Arm (each) | +1 melee, +3 kg | +2 melee, **Claw** (4 slash, bleed 2, 2 AP), no two-handed weapons | +1 melee, works at 0 HP for one more turn |
+| Leg (each) | +3 kg | −0.15 AP move, −0.5 noise | Ignores encumbrance move penalty for Strained |
+| Heart | +2 Vitality | +0.5 AP, bleeding on you is +1 per turn | Bleeding on you is halved |
+| Spleen | −20% rejection rate | +1 regen | Immune to infection, +20% rejection rate |
 
 ### 5.2 Harvesting (in the field)
 
-- **Requires:** target incapacitated (0 HP or grappled+pinned) and a surgical kit equipped.
-- **External parts** (limbs, hide, jaw): 3 AP per part, from a *dead* target. Part quality = target's part condition at death × kit quality × your Hands' fine-work stat.
-- **Internal organs:** must be extracted while the donor is **dying, not dead** (the ~3-turn window between incapacitation and bleed-out), or within 2 turns of death for hardy organs (liver, kidneys). 5 AP. This is the game's signature risk: field surgery in a hostile room.
-- **Butchery penalty:** killing with fire, crushing blunt trauma, or explosions damages the parts. Piercing kills preserve best. (Pillar P2: kill *carefully*.)
-- Harvested parts have **freshness**: 24h raw, then condition decays 10%/day. Cold storage at the lair slows this (§12).
+Requires a surgical kit and a target that is **Dying** or **Dead** (§7.6).
+
+- **External parts:** 3 AP each, from a Dying or Dead target.
+- **Organs:** 5 AP each, from a Dying target. Liver and Kidneys can also be taken up to 2 turns after death.
+- AP spent on a harvest is kept between turns while you stay adjacent, so a low-AP body can still operate. Being hit does not cancel progress; moving away does.
+
+**Part quality** becomes the part's starting condition:
+
+```
+quality = (40% + 60% × HP left in the donor's zone) × kit × fine work × cause
+```
+
+| Factor | Values† |
+|--------|---------|
+| Kit | Tier 1: 0.85, tier 2: 0.95, tier 3: 1.0 |
+| Fine work | Human hands 1.0, undead 0.9, predator 0.8 (better hand counts) |
+| Cause | Organs, if the zone took mostly blunt damage: 0.7. Any part in a burned zone: 0.3. Otherwise 1.0 |
+
+**A zone at 0 HP is destroyed:** nothing in it can be harvested. Killing an enemy does
+*not* require destroying a zone (§7.4). That is the point of the whole system.
+
+**Freshness:** external parts keep full quality for 2 days, then lose 10% condition
+per day. Organs keep it for 1 day, then lose 25% per day. Cold storage slows this (§12).
 
 ### 5.3 Grafting (at the lair, Flesh Atelier)
 
-A graft procedure needs: the part, **Binding Ichor** (consumed), surgical tool tier ≥
-part tier, and **time** (advances the calendar):
+A graft needs the part, one dose of Binding Ichor, and time:
 
-| Procedure | Time | Failure risk (base) |
-|-----------|------|---------------------|
-| External graft, same-type replacement (human→human arm) | 0.5 day | 2% |
-| External graft, cross-type (wolf arm on human shoulder) | 1 day | 8% |
-| Internal organ, compatible | 1.5 days | 10% |
-| Internal organ, cross-type or magical | 3 days | 20% |
-| Removal (back to scarred stump) | 0.5 day | 1% |
+| Procedure | Time | Failure risk (base)† |
+|-----------|------|----------------------|
+| External, human → human slot | 0.5 day | 2% |
+| External, predator or undead | 1 day | 8% |
+| Organ, human | 1 day | 10% |
+| Organ, predator or undead | 1.5 days | 18% |
+| Removal (leaves a scarred stump) | 0.5 day | 0% |
 
-Failure = part destroyed + slot damaged (condition −25%) + infection risk. Risk is
-reduced by Atelier upgrades, technique research, and Quickening Broth pre-dosing.
-**The player always sees the exact final percentage before confirming.** (Pillar P5.)
+Failure destroys the new part, leaves the slot scarred, and starts an infection. The
+replaced part is lost either way. Risk is reduced by Atelier tier and research.
+**The player always sees the exact final percentage before confirming.**
+
+Healing continues while surgery time passes.
 
 ### 5.4 Rejection
 
-Every non-native part accrues Rejection % daily (rate by flesh type, reduced by Spleen
-quality and technique research). Thresholds:
+Every grafted part gains Rejection daily at its type's rate, modified by the Spleen.
+Native parts never do.
 
-- **25%** — fever: −10% all derived stats.
-- **50%** — the part is impaired (as if condition < 30%).
-- **75%** — systemic: 3 HP/day damage, spreading condition loss to adjacent slots.
-- **100%** — the part dies (necrotic) and must be removed.
+| Rejection | Effect |
+|-----------|--------|
+| 25% | **Fever:** −5% to all derived stats per feverish part, −25% at most |
+| 50% | The part counts as Impaired |
+| 75% | The part loses 10% condition per day |
+| 100% | The part becomes Necrotic |
 
-**Binding Ichor** (§6) resets a part's rejection to 0 — this is the maintenance
-treadmill that keeps human flesh relevant (it needs almost none) and makes an
-all-chimera build an expensive, ichor-hungry lifestyle. Research can *permanently
-acclimate* one part type per research track (endgame).
+**Binding Ichor** resets one part to 0. A Tier 1 Vat brews 2 doses per batch, one
+batch per lair phase is the expected habit, and this is what it buys:
+
+| Grafted parts | Doses per loop, never feverish | Doses per loop, tolerating fever |
+|---------------|-------------------------------|----------------------------------|
+| 8 human | ~1 | ~0.5 |
+| 2 predator | 2 | 1 |
+| 4 predator | 4 | 2 |
+| 2 predator + 2 undead | 4 | 2 |
+| 8 predator | 8 | 4 |
+
+*(Assumes 3-day loops and the † rates, with no Spleen bonus. "Tolerating fever" keeps
+every part below 50%.)*
+
+The intended reading: two inhuman parts are comfortable, four are a lifestyle, and
+eight need a better Vat and a strong stomach. New grafts also cost a dose, so growing
+and maintaining the body compete for the same supply.
 
 ### 5.5 Resonance (set bonuses)
 
-Adjacent slots of the same flesh type link:
+Discovered by assembling them (shown as "???" before), then kept in the Grimoire
+across runs. Six in 1.0:
 
-- Wolf shoulder + wolf arm: **Predator Linkage** — +20% melee damage on that arm, +1 reach on claw attacks.
-- Both legs full reptile: **Scaled Gait** — slash resist on lower body, immune to caltrops.
-- 3+ avian parts: **Hollow Frame** — carry −15% but fall damage −75%, +1 tile jump.
-- Full undead limb set: **Deathless March** — no fatigue, no pain impairment, but regen 0 and Ichor upkeep doubled.
-- Mage hands ×2: **Conduit** — unlock two-handed arcane channeling (tier-3 arcane actions).
+- **Predator Linkage** — predator arm + hand on one side: +1 melee and +1 reach on Claw.
+- **Pack Gait** — both legs predator: sprinting makes no extra noise.
+- **Deathless March** — both legs undead: sprinting costs no stamina.
+- **Dead Grip** — undead arm + hand on one side: grappled targets cannot break free.
+- **Stilled Blood** — undead heart + torso: you cannot bleed.
+- **Whole Cloth** — all external slots human: rejection rate halved.
 
-Resonances are **discovered** (shown as "???" until first assembled) and then recorded
-in the Grimoire permanently across runs.
+**Prototype:** Pack Gait only.
 
 ### 5.6 Flesh improvement
 
-Parts can be *worked on* at the Atelier without replacing them:
-
-- **Toughening** (reagents + 0.5 day): +10% max condition, up to +30%. Adds visible scarring (+2 conspicuousness each).
-- **Splicing** (endgame research): merge two same-slot parts into one hybrid carrying a chosen trait from each. Destroys both originals on failure (15%).
-- **Purging** (leeches + 0.5 day): −30% rejection on one part without Ichor cost. Cheap, slow.
+- **Toughening** (reagents + 0.5 day): +10% condition, once per part, +2 Conspicuousness.
+- **Purging** (leeches + 0.5 day): −30% rejection on one part without Ichor. Cheap, slow.
 
 ---
 
 ## 6. Bodily Fluids & Serums
 
-Brewed at the Alchemical Vat from harvested organs and reagents. Fluids are the
-"consumables" layer and the primary *sink* for organ parts you don't graft.
+Brewed at the Alchemical Vat. Fluids are the consumables layer and the main use for
+organs you don't graft.
 
-### 6.1 Core fluids
+### 6.1 Core fluids (6)
 
-| Fluid | Recipe core | Effect | Notes |
-|-------|------------|--------|-------|
-| **Binding Ichor** | Fresh blood (any) + bonewort | Resets one part's rejection to 0 | The economy's keystone. Own-blood brewing costs 5 HP. |
-| **Iron Salt Wash** | Iron filings + salt + fat | Applied to wound: stops bleed, prevents infection. No healing | Cheap. Field kit essential. |
-| **Quickening Broth** | Prey marrow (fresh <1 day) | 2× natural regen for 2 days; −graft failure risk if dosed before surgery | Freshness-gated: creates "brew it now" pressure after warren raids. |
-| **Rage Serum** | Predator adrenal gland | Combat: +40% melee dmg, −30% defense, fear immune, 4 turns. 1 AP to drink | Overdose (2 in one raid): forced rage instinct for rest of raid. |
-| **Nightmare Sap** | Human pineal (executed criminals valued) | Night vision + no sleep need, 2 days | Side effect: −Sanity-adjacent "composure"; hallucinated sounds at low composure. |
-| **Stone Blood** | Reptile blood + chalk | +50% slash/pierce resist for 5 turns; move cost +0.3 AP | The "tank potion." |
-| **Arcane Conductant** | Mage bile, crystallized | Upkeep: keeps mage flesh active for 7 days | Only from mage-line enemies. Gate on the whole arcane branch. |
-| **Wyrm Ash Tincture** | Magical beast organ + fire | Permanently +1 mutation roll on one magical part (choose from 2 results) | Turns instability into a controlled gamble. |
+| Fluid | Recipe | Effect† |
+|-------|--------|---------|
+| **Binding Ichor** | 2 blood vials + bonewort | Resets one part's rejection to 0. Required for every graft. Makes 2 doses |
+| **Iron Salt Wash** | Iron filings + salt + fat | Stops bleeding and prevents infection. No healing |
+| **Rage Serum** | Predator heart | +3 melee, immune to Fear, cannot Guard, 4 turns |
+| **Nightmare Sap** | Human eyes | Dark vision for one raid. Side effect: false sound markers on the map |
+| **Marrow Broth** | Predator or human spine | Doubles regen for 2 days |
+| **Grave Tincture** | Undead liver | Ignore Pain and Bleeding for 4 turns; both return afterward |
+
+**Blood vials** come from any living-flesh enemy that is Dying: 1 AP, one vial each.
+You can also draw your own at the lair: one vial for 5 Vitality, which
+costs half a day of recovery (§14.1). Undead give none.
+
+**Prototype:** Binding Ichor and Iron Salt Wash only.
 
 ### 6.2 Rules
 
-- Brewing takes 0.25–1 day per batch; batch size scales with Vat tier.
-- Potency scales with reagent freshness and Vat tier.
-- The **Liver** governs side-effect severity; the **Kidneys** govern duration; the **Heart** governs onset speed (turns until effect in combat). Organ choices thus shape a "serum build."
-- Max 2 active serums simultaneously (blood saturation). A third forces the oldest out with a toxin backlash.
+- A batch takes 0.5 day. Potency depends on reagent freshness and Vat tier.
+- Liver governs side effects, Kidneys duration, Heart onset.
+- Two active serums at most. A third pushes out the oldest and deals toxin damage.
 
 ---
 
@@ -328,165 +394,200 @@ Brewed at the Alchemical Vat from harvested organs and reagents. Fluids are the
 
 ### 7.1 Structure
 
-- Square grid, 8-directional movement. Turn-based, side-sequential: **player acts →
-  each enemy faction group acts** in initiative order. No overwatch in v1.0.
-- Player AP pool: base 6, modified by legs/heart/serums (soft range 4–9).
-- All rules deterministic; only hit resolution and generation roll dice. Hit chances
-  always displayed before committing.
+- Square grid, 8-directional. The player acts, then each enemy group in initiative order. No overwatch.
+- Player AP: base 6, range 4–9. AP is tracked in quarter points.
+- Hit chances are always shown before committing.
 
 ### 7.2 Action economy
 
 | Action | AP | Notes |
-|--------|----|----|
-| Move 1 tile | 1 (1.5 diagonal) | Modified by leg stats, terrain, load |
-| Melee attack | 2 | Weapon or natural (claw/bite from grafts) |
-| Ranged attack | 2 | Bow/crossbow/thrown; ammo tracked |
-| Aim | 1 | +15% hit on next attack, stacks once |
-| Target limb | +1 on attack | Choose enemy body zone (§7.3) |
-| Guard | 1 | 50% damage reduction until next player turn |
-| Grapple | 2 | Contested by Str; pinned target can't act; enables live harvest |
-| Consume serum | 1 | Onset delay per Heart stat |
-| Use item / interact | 1–2 | Doors, levers, bandages |
-| **Harvest (external)** | 3 | Dead target, adjacent, surgical kit |
-| **Harvest (organ)** | 5 | Dying/fresh target — the risk play |
+|--------|----|-------|
+| Move 1 tile | 1 (1.5 diagonal) | Modified by legs, terrain, load |
+| Attack (melee or ranged) | 2 | Unaimed attacks hit the torso |
+| Target a zone | +1 | Choose head, arms, or legs (§7.3) |
+| Aim | 1 | +15% on the next attack, does not stack |
+| Guard | 1 | Halves the next hit taken |
+| Grapple | 2 | Contested by melee; a pinned human or beast counts as Dying for harvest, without the timer |
+| Bandage | 2 | Stops your bleeding |
+| Consume serum | 1 | Onset depends on Heart |
+| Interact | 1 | Doors, levers, containers |
+| **Take blood** | 1 | Dying target |
+| **Harvest external** | 3 | §5.2 |
+| **Harvest organ** | 5 | §5.2 |
 | Sprint (toggle) | — | Move cost −0.5, noise ×3, costs stamina |
 
-### 7.3 Limb targeting
+### 7.3 Zones
 
-Enemies use the same body schema (simplified for beasts). Zones: head / torso /
-arms / legs. Targeted shots cost +1 AP and take an accuracy penalty by zone size:
+Enemies have four zones: head, torso, arms (forelegs on beasts), legs.
 
-- **Arm destroyed** → weapon dropped; humanoid morale check.
-- **Leg destroyed** → grounded; cannot flee; move 1 tile/turn crawl.
-- **Head hit** → ×2.5 damage, but −40% accuracy; heavy helm negates.
-- **Torso** (default, no AP surcharge) → largest zone, protects organs behind armor.
+| Zone | Accuracy | Vitality lost per damage | At 0 HP | Holds |
+|------|----------|--------------------------|---------|-------|
+| Head | −40% | ×2 | Stunned 1 turn | Head, Eyes, Ears |
+| Torso | 0 | ×1 | Cannot Guard or sprint | Torso, all other organs |
+| Arms | −25% | ×0.5 | Drops weapon, morale check | Arms, Hands |
+| Legs | −20% | ×0.5 | Crawls 1 tile per turn | Legs |
 
-**Harvest-aware targeting:** the UI marks which zones hold parts you've flagged as
-wanted (e.g., "wolf jaw — head zone"). Destroying a zone ruins its parts. The optimal
-kill for harvesting is often the *harder* shot. (Pillar P2.)
+Fractions of Vitality round up.
 
-### 7.4 Damage types
+**When the player is hit:** enemies don't aim. A hit lands on the torso 60%, an arm
+15%, a leg 15%, or the head 10%† of the time, left or right at random. It damages the
+part in that slot and removes Vitality by the table above. Organs are only hit when
+the external part covering them is already at 0 HP. Bosses may aim, and say so.
 
-`Slash / Pierce / Blunt / Bite / Claw / Burn / Arcane / Toxin`
+The attack preview marks any wanted part in the targeted zone and shows its predicted
+harvest quality after the hit.
 
-- Resistances come from flesh + armor, summed per zone.
-- Burn ruins harvestable parts in the affected zone. Blunt damages organs through
-  intact skin (organs harvested from bludgeoned corpses: −30% condition).
-- Arcane can only be dealt/absorbed by mage flesh or warded equipment.
-- Toxin bypasses armor entirely; countered by liver/kidneys/reptile flesh.
+### 7.4 Vitality: how things go down
 
-### 7.5 Wounds & statuses
+v0.1 killed enemies by emptying the head or torso, which also ruined everything worth
+taking from it. In v0.2, **zone HP and life are separate**.
 
-Hits can inflict: **Bleeding** (HP/turn until bandaged/Iron Salt), **Fracture**
-(part impaired until lair treatment), **Infection** (starts post-raid if untreated
-wounds; daily condition loss), **Knockdown**, **Stun**, **Fear** (enemies mostly),
-**Pain** (accuracy penalty, scales with damaged parts; undead flesh ignores).
+- Every enemy has zone HP *and* one **Vitality** pool (blood and shock together).
+- A hit reduces the zone's HP and removes Vitality by the zone's multiplier.
+- **Bleeding** removes Vitality each turn and never damages a zone.
+- At 0 Vitality the enemy is **Dying**. No zone has to be destroyed.
 
-### 7.6 The player's aggression toolkit is body-derived
+The player uses the same rules: Vitality comes from the body (§4.4), and hits also
+damage the specific part they land on.
 
-Examples of graft-granted combat actions (this is where P1 pays off):
+**Weapon profiles†:**
 
-- Wolf jaw: **Bite** (2 AP, high damage, causes fear in animals, hands stay free).
-- Bear arm: **Maul** (3 AP, blunt+claw, knockdown chance).
-- Serpent spine (mid): **Twist strike** — attack any adjacent tile without turning.
-- Eagle eyes: +2 vision, +20% ranged accuracy beyond 5 tiles.
-- Mage hand: **Force lash** (2 AP + conductant charge, 3-tile arcane pull/push).
-- Vocal tract (mimic): **Throw voice** — create a sound marker guards investigate.
+| Damage type | Example | Damage | Bleed per hit | Harvest effect |
+|-------------|---------|--------|---------------|----------------|
+| Pierce | Spear | 5 | 2 | Best for parts: less zone damage, more bleeding |
+| Slash | Falchion | 6 | 1 | Middle ground |
+| Blunt | Club | 6, +2 Vitality | 0 | Organs ×0.7. Best against undead, which don't bleed |
+
+Armor reduces each hit by a fixed amount, to a minimum of 1. Bleeding stacks to 6 and
+is applied at the start of the bleeding character's own turn. Remaining types: Burn (ruins parts) and Toxin (Vitality
+only, ignores armor).
+
+**What this produces.** Simulated with 70% accuracy, 3 attacks per turn, and the
+prototype enemies of §11.2; organ quality uses a tier 1 kit:
+
+| Target, weapon | Approach | Turns to Dying | Torso HP left | Organ quality |
+|----------------|----------|----------------|---------------|---------------|
+| Militiaman, spear | Attack until down | 1.7 | 32% | 50% (Worn) |
+| Militiaman, spear | Two hits, then let it bleed | 2.2 | 56% | 63% (Sound) |
+| Militiaman, spear | One hit, then let it bleed | 6.0 | 78% | 74% (Sound) |
+| Militiaman, club | Attack until down | 1.7 | 17% | 30% (Worn) |
+| Wolf, spear | Attack until down | 1.2 | 22% | 45% (Worn) |
+| Revenant, spear | Attack until down | 2.7 | 23% | 46% (Worn) |
+| Revenant, club | Attack until down | 1.7 | 42% | 39% (Worn) |
+
+The careful kill costs turns next to something still trying to kill you. That is
+Pillar P2 as arithmetic. The bleeding rows assume the enemy keeps fighting, so the
+following counter-behaviors are part of the design, not optional AI polish:
+
+- **Humans** bandage (2 AP) if bleeding with no threat adjacent. Walking away does not work.
+- **Beasts** rush when bleeding below half Vitality: +1 damage, no retreat.
+- **Undead** do not bleed.
+
+### 7.5 Statuses
+
+**Bleeding** (Vitality per turn), **Infection** (−5% condition per day on one part;
+starts after a raid if bleeding was never treated with Iron Salt; one day of rest
+cures it), **Stun**, **Knockdown**, **Fear**, **Pain** (−5% accuracy per part of yours
+at 0 HP).
+
+### 7.6 Dying and Dead
+
+- **Dying** lasts 3 full player turns, not counting the one it started in. The enemy is helpless; this is the organ window.
+- Then it is **Dead**. External parts remain available; organs do not (exception in §5.2).
+- Attacking a Dying enemy (2 AP) finishes it immediately, if you need the noise to stop.
+- Undead go through the same states.
+
+The timer runs while the rest of the fight continues. Five AP of surgery in a hostile
+room is the game's signature risk.
+
+### 7.7 The body is the toolkit
+
+Grafts grant combat actions: a wolf's jaw bites while both hands stay full; predator
+arms claw but can't hold a billhook; undead limbs keep swinging after they should
+have stopped. Six granted actions in 1.0, two (Bite, Claw) in the prototype.
 
 ---
 
 ## 8. Stealth & Detection
 
-- Raids begin unalerted unless Heat dictates otherwise. Enemies have **vision cones**
-  (range × conspicuousness multiplier) and **hearing radii** (your noise per step ×
-  surface material).
-- Detection is a 2-stage meter per enemy: *suspicious* (investigates) → *alerted*
-  (combat, may raise location alarm).
-- **Alarm states** are per-location: e.g., castle gatehouse drops the portcullis
-  (extraction route changes); monastery starts bell-chanting (enemy buff aura);
-  village militia musters after 10 turns.
-- First strike from unalerted state: free action (0 AP) and guaranteed hit.
-- Light matters: torches, lanterns, night raids. Nightmare Sap / avian or predator
-  eyes enable dark raids; most human enemies carry light or hug lit areas.
-- Bodies are evidence. Guards finding a corpse (or a *harvested* corpse — worse)
-  escalate the alarm state. Corpses can be dragged (1 AP/tile) or hidden.
+- Raids begin unalerted unless Heat says otherwise. Enemies have **vision cones** (range × Conspicuousness multiplier, §4.5) and **hearing radii**.
+- Detection is a meter per enemy: *suspicious* (investigates) → *alerted* (fights, may raise the alarm).
+- **Alarm states** are per location (§10).
+- Darkness halves vision range. Most humans carry light or stay near it.
+- Bodies are evidence. A corpse raises the alarm one stage; a *harvested* corpse alerts whoever finds it. Corpses can be dragged (1 AP per tile) or hidden.
+
+**First strike.** An unaimed attack on an unaware enemy always hits, at **normal AP
+cost**. Targeting a zone still costs +1 AP and rolls against that zone's penalty, so
+there is no guaranteed headshot. Every attack makes noise (radius 4†). In v0.1 the
+first strike cost 0 AP, which made clearing a map one free kill at a time the best
+strategy.
 
 ---
 
 ## 9. Equipment
 
-Equipment is the **temporary** layer (Pillar P3): it breaks, it's lost on being
-broken, and it's always replaceable. Flesh is the build; gear is the loadout.
+Equipment is the **temporary** layer: it breaks, it's lost when you're broken, and
+it's always replaceable. Flesh is the build; gear is the loadout.
 
-### 9.1 Weapons
+### 9.1 Weapons (~12)
 
 | Class | Examples | Notes |
 |-------|----------|-------|
-| Blades | Knife, falchion, arming sword | Slash/pierce. Knife doubles as surgical backup (−1 tier). |
-| Hafted | Club, mace, woodaxe, warhammer | Blunt/slash. Cheap. Ruins harvests. |
-| Polearms | Spear, billhook | Reach 2. Pierce preserves parts. |
-| Ranged | Sling, hunting bow, crossbow | Ammo crafted/looted. Crossbow: high damage, 2 AP reload. |
-| Alchemical | Fire flask, choke-gas bladder, leech bomb | Crafted at the Vat. Gas respects Lungs stat. |
+| Blades | Knife, falchion, arming sword | Slash or pierce. A knife works as a tier 1 kit |
+| Hafted | Club, mace, woodaxe | Blunt or slash. Cheap. Bad for organs |
+| Polearms | Spear, billhook | Reach 2, two-handed |
+| Ranged | Sling, hunting bow, crossbow | Ammo tracked. Crossbow: 2 AP reload |
+| Thrown | Fire flask, choke-gas bladder | Made at the Vat. Gas respects Lungs |
 
-Quality tiers: **rough / forged / masterwork** (damage, durability, accuracy).
-Some weapons have flesh requirements: two-handed needs both arms ≥ functional;
-masterwork grips need Hands fine-work ≥ threshold; a mage's rod needs mage flesh.
+Quality tiers: **rough / forged**.
 
-### 9.2 Armor
+### 9.2 Armor (~8)
 
-- Armor occupies external body zones **on top of** flesh. Non-human-shaped grafts
-  need **custom fitting** (Forge upgrade + leather/time) or the zone goes unarmored.
-- Types: padded cloth, leather, mail, plate pieces, and **grown armor** (endgame:
-  toughened hide grafts that count as both flesh and armor).
-- Armor has durability; hits degrade it before flesh. Repair at the Forge.
+Armor covers a zone on top of flesh and absorbs a fixed amount per hit. It has
+durability and is repaired at the Forge. Predator parts can't wear standard armor;
+Forge tier 2 fits a piece to one.
 
-### 9.3 Tools & kits
+### 9.3 Tools
 
-Surgical kit (tiers 1–3; gates what you can harvest), lockpicks, rope & grapnel,
-lantern/hooded lantern, bandage roll, butcher's satchel (+flesh freshness in field),
-heavy cloak (masks conspicuousness), snare kit.
+Surgical kit (tiers 1–3), lockpicks, hooded lantern, bandages, butcher's satchel (+1
+day of freshness), heavy cloak.
 
 ### 9.4 Weight
 
-Hard carry limit from shoulders/torso/thighs. Encumbrance bands: normal / strained
-(+0.25 AP move) / overloaded (+0.75 AP move, no sprint, noise ×2). A full extraction
-haul should *usually* put the player in strained — walking home heavy is the design.
+Bands: normal / strained (+0.25 AP per move) / overloaded (+0.75 AP per move, no
+sprint, noise ×2). A good haul should *usually* put the player in strained — walking
+home heavy is the design.
 
 ---
 
 ## 10. Raid Locations
 
-Eight archetypes, procedurally instantiated per visit (hand-authored room templates +
-procedural assembly, Quasimorph-style). Every location: 2+ floors, 1 entry zone
-(= extraction zone), optional secondary exits discoverable inside.
+Four archetypes in 1.0, assembled from hand-authored room templates. Each has one
+entry zone (= extraction zone) and possible secondary exits.
 
 | # | Location | Tier | Enemies | Signature harvest | Signature risk |
 |---|----------|------|---------|-------------------|----------------|
-| 1 | **Peasant Village** | 1 | Farmers, militia, priest, dogs | Common human flesh, livestock organs | Low combat threat, highest Heat gain; witnesses flee to report |
-| 2 | **Bandit Camp** | 1–2 | Brigands, hired swords, war dogs | Scarred human flesh, weapons, coin | No Heat (nobody mourns bandits); open brutal combat, no alarm structure |
-| 3 | **Beast Warren** | 2 | Wolves, cave bear, giant rats, alpha | Prime predator/prey parts; zero equipment | Tunnels (no reach weapons), pack AI, darkness |
-| 4 | **Monastery Crypt** | 2 | Monks, zealot guards, revenants | Undead flesh, pineal stock, relics (sell/research) | Ward traps; chant aura buffs enemies; Church Heat is separate & meaner |
-| 5 | **Castle Gatehouse** | 2–3 | Guards, sergeant, archers, dogs | Conditioned flesh, iron gear, crossbows | Alarm = portcullis; rotating patrols; murder-holes |
-| 6 | **Castle Interior** | 3 | Knights, court mage, servants, the Lord | Noble & knight flesh, court mage tissue, treasury | Multi-faction (servants flee, knights hunt); Lord duel mechanics |
-| 7 | **Mage Tower (Vessig's)** | 3–4 | Apprentices, constructs, summons, Vessig | Mage flesh, conductant stock, beast organs, grimoire pages | Arcane traps, teleport-shifted floor layouts, boss with phases |
-| 8 | **The Sunken Lair** | 4 | Flesh abominations, the Unfinished One | Chimeric flesh, splicing knowledge, campaign end | Semi-flooded (Lungs matter), enemies use YOUR mechanics against you |
+| 1 | **Village** | 1 | Farmers, militia, priest, war dogs | Common human flesh | Highest Heat. Witnesses run for the edge of the map; militia muster 10 turns after the bell |
+| 2 | **Bandit Camp** | 1–2 | Brigands, hired swords, war dogs | Conditioned human flesh, weapons, coin | No Heat, no alarm: everyone just fights |
+| 3 | **Beast Warren** | 2 | Wolves, cave bears, the Alpha | Prime predator parts, no equipment | Tunnels, darkness, pack flanking |
+| 4 | **Monastery Crypt** | 2–3 | Zealot guards, revenants | Undead flesh | The bell seals the main exit; ward traps |
+
+**Finale: the Lower Crypt.** A hand-authored floor below the monastery, opened by the
+research *The Unfinished Work*, which consumes one specimen of each flesh type.
+Killing the Unfinished One wins the run.
+
+**Prototype:** one fixed, hand-authored map. No generation.
 
 ### 10.1 Generation rules
 
-- Each location archetype has a **room template pool** (hand-authored 2D layouts with
-  spawn/loot/trap markers) and a **graph grammar** (which rooms connect to which).
-- Fixed per-archetype: entry room, "prize" room (guaranteed signature harvest/loot),
-  boss/miniboss placement rules.
-- Difficulty dials per visit: Heat level → patrol count; calendar week → enemy tier
-  mix; prior raids on same location → fortification (barricades, extra dogs, hired
-  hunters).
+- Each archetype has a pool of ~10 room templates and a graph of which rooms connect.
+- Fixed per archetype: entry room, prize room, miniboss placement.
+- Difficulty per visit: Heat → patrols; escalation step → enemy mix; previous raids on the same place → barricades and extra dogs.
 
-### 10.2 Objectives
+### 10.2 Opportunities
 
-Default objective is always self-set (harvest & extract), but each visit rolls 0–2
-**opportunities**: a caged beast (free exotic donor), a captive (rescue → contact/
-vendor unlock), a rival flesh-crafter's cache, a Church inquisitor visiting (kill =
-big Heat drop with the crown, big rise with the Church).
+Each visit rolls 0–1 extra: a caged beast, a rival flesh-worker's cache, or a wounded
+hired sword who is already Dying when you arrive.
 
 ---
 
@@ -494,58 +595,67 @@ big Heat drop with the crown, big rise with the Church).
 
 ### 11.1 Enemies are donors first
 
-Every enemy definition includes its **parts manifest** (what it yields, at what
-quality) alongside combat stats. The bestiary screen shows both: threat on the left,
-anatomy on the right.
+Every enemy definition includes its **parts manifest** alongside combat stats. The
+bestiary shows threat on the left, anatomy on the right.
 
-### 11.2 Roster (v1.0 — 24 types)
+### 11.2 Roster (1.0 — 12 types)
 
-**Humans:** Farmer, Militiaman, Brigand, Hired Sword, Village Priest, Monk,
-Zealot Guard, Castle Guard, Archer, Sergeant, Knight, Servant (non-combat),
-Court Mage, Apprentice, Inquisitor (elite roamer), Lord (unique), Vessig (unique).
+| # | Enemy | Flesh | Found in | Role |
+|---|-------|-------|----------|------|
+| 1 | Farmer | Common human | Village | Flees to report |
+| 2 | Militiaman | Common human | Village | Basic melee, spear |
+| 3 | Priest | Common human | Village | Rings the bell, does not fight |
+| 4 | Brigand | Common human | Camp | Knife or sling; flees at 30% Vitality |
+| 5 | Hired Sword | Conditioned human | Camp | Armored, guards well |
+| 6 | Zealot Guard | Conditioned human | Crypt | Never flees, frenzies under the bell |
+| 7 | War Dog | Predator | Village, Camp | Detects by smell |
+| 8 | Wolf | Predator | Warren | Fast, flanks in packs |
+| 9 | Cave Bear | Predator | Warren | Slow, heavy damage, knockdown |
+| 10 | Warren Alpha | Predator (prime) | Warren | Unique miniboss |
+| 11 | Revenant | Undead | Crypt | Does not bleed, slow, relentless |
+| 12 | The Unfinished One | Undead + mixed | Lower Crypt | Final boss |
 
-**Beasts:** War Dog, Wolf, Giant Rat, Cave Bear, Warren Alpha (unique wolf).
+**Prototype enemies†:**
 
-**Other:** Revenant, Bound Construct, Summoned Beast, Flesh Abomination,
-The Unfinished One (final unique).
+| Enemy | Vitality | Head | Torso | Arms | Legs | Armor | AP | Accuracy | Attack |
+|-------|----------|------|-------|------|------|-------|----|----------|--------|
+| Militiaman | 16 | 8 | 18 | 10 | 12 | 1 | 5 | 60% | Spear, 5 pierce, bleed 2 |
+| Wolf | 14 | 8 | 16 | 10 | 10 | 0 | 7 | 65% | Bite, 5 pierce, bleed 2 |
+| Revenant | 18 | 10 | 26 | 14 | 14 | 1 | 4 | 60% | Club, 6 blunt |
 
-### 11.3 AI behavior model
+### 11.3 AI behavior
 
-State machine per enemy: `Idle/Patrol → Suspicious → Alerted → Combat → Flee/Rally`.
-Group behaviors: pack flanking (wolves), formation holding (guards with a sergeant
-alive — kill the sergeant and cohesion breaks), fleeing to raise alarms (servants,
-farmers), aura buffing (monks, court mage). Beasts respond to smell (undead grafts)
-and fear (fire, bear presence). Knights never flee; brigands flee at 30% HP.
+States: `Idle/Patrol → Suspicious → Alerted → Combat → Flee`. Enemies should be easy
+to predict. Group behaviors: pack flanking (wolves), fleeing to raise alarms (farmers,
+priest). Bleeding responses are in §7.4.
 
 ### 11.4 Bosses use the player's grammar
 
-The Warren Alpha has harvestable prime parts *because* it's dangerous. Vessig
-force-lashes like a mage-handed player. The Unfinished One is a failed version of
-what the player is becoming — it has rejection sores, mismatched limbs, and its
-"attacks" include grappling the player to *harvest them back*.
+The Warren Alpha has the best predator parts *because* it's dangerous. The Unfinished
+One is a failed version of what the player is becoming: rejection sores, mismatched
+limbs, and a grapple that tries to *harvest them back*.
 
 ---
 
 ## 12. The Lair
 
-An abandoned watermill above a flooded cellar in the Weald. Navigated as a real
-(small) map, not a menu — walking to the vat to brew is deliberate friction that
-sells the workshop fantasy. Each room is an interactable station + upgrade track.
+An abandoned watermill above a flooded cellar in the Weald. In 1.0 it is one
+illustrated screen with a station per activity. A walkable lair map is deferred:
+it's atmosphere, and it doesn't test the loop.
 
-| Room | Function | Upgrade track (3 tiers) |
-|------|----------|-------------------------|
-| **Flesh Atelier** | Graft / remove / improve parts; view body schema | Failure −, cross-type unlocked, splicing unlocked |
-| **Cold Storage** | Slows flesh decay (5 days → 14 → stasis for 1 flagged part) | Capacity + duration; T3 requires captured cold-wyrm organ |
-| **Alchemical Vat** | Brew all fluids | Batch size, potency, T3 recipes (Wyrm Ash, Conductant refinement) |
-| **Forge & Workbench** | Craft/repair weapons, armor, tools; custom-fit armor to inhuman limbs | Quality cap rough→forged→masterwork |
-| **Grimoire Room** | Research: techniques, recipes, resonance records, acclimation | Research speed; parallel slots (1→2) |
-| **Rest Chamber** | Heal (advances calendar), test serums safely | Heal rate; T3 removes one scar |
-| **Hidden Entrance** | Gate for lair discovery events when Heat is high | Discovery chance −; T3 concealment ward (needs mage flesh installed in the door — flavor: the lair itself gets a graft) |
-| **Trophy Wall** | Kill/harvest records; at thresholds per flesh type, unlocks that type's advanced grafting insight | Passive; no tiers |
+| Station | Function | Upgrades |
+|---------|----------|----------|
+| **Flesh Atelier** | Graft, remove, improve parts; body schema | T2: −25% failure risk. T3: −50% |
+| **Cold Storage** | Slows spoilage | T1: half speed. T2: quarter speed. T3: one part never spoils |
+| **Alchemical Vat** | Brew fluids | Ichor doses per batch: 2 / 3 / 4 |
+| **Forge** | Craft and repair gear | T2: forged quality, armor fitting |
+| **Grimoire** | Research | — |
+| **Rest Chamber** | Heal, stitch undead parts | T2: +1 regen |
 
-**Lair discovery event:** if Heat maxes, a hunter party raids the lair (defensive
-mission on the lair map). Losing it = lose stored flesh/materials and relocate
-(downgraded rooms), not game over.
+**Prototype:** a plain menu with Atelier, Vat, and Rest.
+
+**Discovery:** at maximum Heat, hunters find the lair. You lose half your stored
+materials and Heat drops by half. No defense mission.
 
 ---
 
@@ -555,123 +665,200 @@ mission on the lair map). Losing it = lose stored flesh/materials and relocate
 
 | Resource | Source | Sink | Decays? |
 |----------|--------|------|---------|
-| **Flesh parts** | Harvest | Grafts, fluids, research, trophy | Yes (freshness) |
-| **Organs** | Live harvest | Fluids, grafts, research | Fast |
-| **Materials** (iron, leather, bone, wood, reagents) | Loot, butchery | Forge, Vat, upgrades | No |
-| **Coin** | Loot, selling relics | Black market (materials, rare parts, Heat bribes) | No |
-| **Heat (crown)** / **Heat (church)** | Witnessed raids, per faction | Time, bribes, killing inquisitors (crown only) | Slowly, by time |
-| **Research points** | Grimoire time + consumed specimens | Technique unlocks | No |
+| **Flesh parts** | Harvest | Grafts, research | Slowly |
+| **Organs** | Harvest from the Dying | Grafts, fluids, research | Fast |
+| **Blood vials** | The Dying, or yourself | Ichor | No |
+| **Materials** | Loot | Forge, Vat, upgrades, stitching | No |
+| **Coin** | Loot | Fence at Cobb's Ford: materials, bribes | No |
+| **Heat** | Witnesses, evidence | Time, bribes, discovery | Slowly, by time |
 
-### 13.2 Three parallel progression tracks (all required)
+One Heat track.
 
-1. **Body** — grafts and improvements (raid-gated: need donors).
-2. **Lair** — room tiers (material/coin-gated).
-3. **Knowledge** — grimoire research (time/specimen-gated; the *only* meta-persistent
-   track: resonance discoveries and bestiary anatomy knowledge persist across runs).
+### 13.2 Progression tracks
+
+1. **Body** — grafts. Needs donors.
+2. **Lair** — station tiers. Needs materials and coin.
+3. **Knowledge** — ~15 research nodes. Needs time and specimens.
+
+**Kept across runs:** discovered resonances and bestiary anatomy. Knowledge, never
+stat bonuses.
 
 ### 13.3 World escalation clock
 
-Every 7 in-game days: +1 escalation step. Steps add patrol density, upgrade enemy
-tier mixes, unlock the next location tier, and eventually spawn the roaming
-**Inquisitor** on the world map (can appear inside any raid). The clock is visible.
-The player can *slow* it (kill inquisitors, burn records in the monastery) but never
-stop it. Standing still loses. (Pillar P3.)
+Every 6 days†: +1 step, 6 steps total. Steps add patrols and better-armed enemy mixes,
+and unlock the Warren (step 1) and Crypt (step 2). After step 6 every raid starts with
+one enemy group already suspicious, and stays that way. The clock is always visible.
 
-### 13.4 Difficulty knob philosophy
+### 13.4 Difficulty
 
-No difficulty settings in v1.0 except **permadeath toggle** (§14). Tuning lives in
-escalation speed and Ichor economy, both data-driven for fast iteration.
+No difficulty settings in 1.0 except the **permadeath toggle** (§14.4).
 
 ---
 
 ## 14. Time, Death & Permanence
 
-- **Calendar:** everything meaningful costs days (travel 0.5–1, surgery 0.5–5,
-  research 1–4, rest 1+). Raids themselves cost fixed 0.5 day + in-raid turns are
-  free (abstracted).
-- **Default death mode — Broken:** at 0 total HP (or brain-stem hit avoided by luck
-  margin) the player is *broken*, not dead: auto-extracted by unclear means (lore
-  hook), lose everything carried, permanently lose the most-damaged limb slot
-  (becomes scarred stump), +2 days recovery. Brutal but build-forward — a broken
-  state often *forces* interesting grafts.
-- **Brain-stem destruction or drowning = real death** even in default mode: run ends.
-  Grimoire knowledge (resonances, anatomy records) carries to the next run.
-- **Permadeath toggle:** any death ends the run.
-- **Saving:** save-on-exit during raids (no save-scumming); free save at the lair.
+### 14.1 Calendar
+
+Time moves in half-days.
+
+| Activity | Days |
+|----------|------|
+| Travel, one way | 0.5 (Crypt: 1) |
+| Raid | 0.5 |
+| Brew a batch | 0.5 |
+| Graft | 0.5–1.5 |
+| Rest | 0.5 or more |
+
+Typical loop: 1.5 days out and back, 1.5–2 days at the lair. Brewing, research, and
+healing continue while other activities take time; surgery and rest occupy you.
+
+**Recovery:** Vitality returns at 10 per day† and parts heal at their regen rate, at the
+lair only. Treating a part at 0 HP starts it healing again.
+
+### 14.2 Broken
+
+At 0 Vitality you are **broken**, not dead:
+
+- You wake at the lair. Everything carried or equipped is gone.
+- You permanently lose your most-damaged arm, hand, or leg. The slot becomes a scarred stump.
+- 2 days pass.
+- You are **Threadbare**.
+
+The lair always has a knife, a tier 1 kit, and a poor common-human limb (40%
+condition) if a break leaves you without a working arm or leg. Being broken can't
+leave the run unplayable.
+
+### 14.3 Threadbare: the only way to lose a run
+
+Threadbare lasts until you spend **3 days at the lair** (surgery and brewing count).
+**If you are broken while Threadbare, you die and the run ends.**
+
+- The state is shown on the world map, the body screen, and the raid HUD.
+- Starting a raid while Threadbare requires a separate confirmation that says so.
+- Nothing else can end a run: no instant-kill hits, no luck rolls, no lair event.
+
+The cost of safety is three days of escalation and rejection. The player chooses.
+
+### 14.4 Permadeath and saving
+
+- **Permadeath toggle:** the first break ends the run.
+- Save on exit during raids, free save at the lair.
 
 ---
 
 ## 15. UI & UX
 
-- **Aesthetic:** surgical field-notes. Parchment-dark panels, monospaced numerals,
-  anatomical line drawings. No decorative chrome. Blood-red used *only* for damage
-  and rejection warnings — never decoration.
-- **The Body Schema screen** is the centerpiece: full anatomy diagram, every slot
-  clickable, condition/rejection/stat contribution per part, derived stats with
-  expandable formulas (Pillar P5).
-- **Raid HUD:** AP pips, hands (equipped), 4 quick slots, noise/visibility indicator,
-  turn order strip. Everything else on-demand (hold key: threat ranges, harvest
-  targets overlay, zone-of-noise preview).
-- **Harvest overlay:** toggled view tinting enemies by wanted-part locations.
-- **Tooltips everywhere; every number inspectable.** Hit chance breakdown on hover
-  before every attack.
-- Full keyboard playable; mouse optional. Rebindable.
+- **Aesthetic:** surgical field-notes. Parchment-dark panels, monospaced numerals, anatomical line drawings. Blood-red is used *only* for damage and rejection warnings.
+- **The Body Schema screen** is the centerpiece and the store-page image: every slot clickable; condition, rejection, and stat contribution per part; derived stats with expandable sums. It gets custom art before anything else does.
+- **Raid HUD:** AP pips, Vitality and bleeding, equipped weapon, 4 quick slots, noise and visibility indicator, turn order, Dying timers over bodies.
+- **Harvest overlay:** tints enemies by wanted-part location and shows predicted quality.
+- **Every number inspectable.** Hit chance breakdown before every attack.
+- Fully playable by keyboard; mouse optional. Rebindable.
+- Status colors must also differ by icon or shape.
 
 ---
 
 ## 16. Audio Direction
 
 Sparse and material. Wind through stone, water in the cellar, leather creak, the low
-wet presence of grafted parts (each flesh type adds a subtle idle layer to the
-player's own sound — an all-chimera body *sounds* wrong, quietly).
+wet presence of grafted parts: each flesh type adds a subtle idle layer to the
+player's own sound.
 
 - Combat: weight and impact. No musical stingers on kills.
-- Grafting: one distinctive procedural wet sound per operation, then silence — the
-  signature audio moment of the game.
-- Music: drones and sustained tones for raid tension; a single recurring melodic
-  fragment ("the surgeon's theme") only at the lair, degrading in instrumentation as
-  the player's humanity (conspicuousness) drops.
-- Alarm states have distinct soundscapes per location (castle bell, monastery chant,
-  village dogs) so the player hears the state change before reading it.
+- Grafting: one distinctive sound per operation, then silence — the signature audio moment of the game.
+- Music: drones for raid tension; one melodic fragment ("the surgeon's theme") at the lair only, degrading as Conspicuousness rises.
+- Alarms have a distinct sound per location, so the player hears the change before reading it.
 
 ---
 
-## 17. Content Scope for 1.0
+## 17. Scope: Prototype and 1.0
 
-| Category | Count |
-|----------|-------|
-| Location archetypes | 8 |
-| Room templates | ~120 (15 per archetype avg) |
-| Enemy types | 24 (5 unique/boss) |
-| Flesh types | 9 |
-| Graftable part definitions | ~90 (types × slots, curated) |
-| Fluids/serums | 8 core + 6 research-gated |
-| Weapons | ~25 |
-| Armor pieces | ~20 + custom-fit variants |
-| Tools | ~10 |
-| Research nodes | ~40 |
-| Lair rooms | 8, 3 tiers each |
-| Resonances | 12 |
-| Campaign length | 15–30 h to the Sunken Lair |
+| Category | Prototype | 1.0 |
+|----------|-----------|-----|
+| Body slots | 8 | 16 |
+| Flesh types | 3 | 3 |
+| Graftable parts | ~20 | ~45 |
+| Enemy types | 3 | 12 |
+| Locations | 1 fixed map | 4 + finale |
+| Room templates | — | ~40 + authored finale |
+| Fluids | 2 | 6 |
+| Weapons / armor | 3 / 0 | ~12 / ~8 |
+| Resonances | 1 | 6 |
+| Research nodes | — | ~15 |
+| Lair | Menu, 3 stations | Illustrated screen, 6 stations |
+| Stealth | None | Full §8 |
+| Run length | 3–4 loops, under an hour | 3–5 hours |
 
-**Cut-first list** (if scope demands): Splicing, lair defense event (replace with
-flat penalty), Church/crown Heat split (merge to one), vocal tract mimicry, grown
-armor.
+### 17.1 Build order and the decision point
+
+1. **Turns** — headless simulation with tests, AP, one enemy, basic save/load.
+2. **Combat and harvest** — three enemies, zones, Vitality, Dying, part quality.
+3. **Closed loop** — 8 slots, grafting, rejection, Ichor, menu lair.
+4. **Test** — 5–10 people who don't know the developer play it without help.
+5. **Only if it passes** — generation, stealth, full content, original art.
+
+The prototype passes if most testers:
+
+- start another raid without being asked to;
+- can name a graft they want and which enemy has it;
+- change how they fight to protect a part at least once;
+- can explain why they lost a part, a fight, or the run.
+
+If it fails, change the loop. Do not add content.
+
+The engine gets a feature only when the next playable build needs it.
+
+### 17.2 Commercial requirements
+
+- Original art before a store page goes up. DawnLike is the prototype tileset. If any of it ships, its license terms apply: see `assets/sprites/dawnlike/LICENSE.txt`.
+- Automated Windows builds from step 1.
+
+### 17.3 Cut-first list
+
+In order: opportunities, armor fitting, Toughening, Marrow Broth and Grave Tincture,
+Bandit Camp (its enemies move to the Village and roads).
 
 ---
 
 ## 18. Design Risks & Open Questions
 
-1. **Ichor treadmill feel** — rejection upkeep could read as chore rather than
-   tension. Mitigation: keep human flesh genuinely viable (P1 builds around
-   *selective* grafting), tune Ichor to ~1 brew per raid cycle. Playtest early.
-2. **Harvest pacing** — 3–5 AP field surgery could stall combat flow. Consider
-   "quick harvest" (1 AP, worse quality) as pressure valve.
-3. **Anatomy UI complexity** — 31 slots is a lot. The schema screen must be
-   exceptional or the whole fantasy collapses. Budget UI time accordingly.
-4. **Conspicuousness dead-end** — does a max-chimera player lose too much (trade,
-   stealth)? Intended answer: yes, and the build compensates with power — verify.
-5. **Two Heat tracks** — may be one too many. Prototype with one, split later.
-6. Open: should beasts' parts manifest be visible pre-kill (bestiary knowledge as
-   unlock) or always? Current lean: unlocked via Trophy Wall thresholds.
-7. Open: multiplayer/daily-seed ambitions — explicitly out of scope for 1.0.
+1. **Ichor treadmill feel** — rejection could read as a chore. §5.4 gives numbers to test. Watch whether testers plan around Ichor or merely tolerate it.
+2. **Harvest pacing** — 3–5 AP of surgery could stall fights. Fallback: quick harvest (1 AP, −40% quality).
+3. **Careful kills may be too slow or too safe** — the §7.4 table assumes standing targets. If retreating while enemies bleed wins every fight, raise enemy speed or bandaging before touching bleed values.
+4. **Conspicuousness dead end** — a full-predator body loses stealth and trade. Intended, but its power must make up for it.
+5. **Heat** — one track in 1.0. Splitting Crown and Church is an Appendix B idea.
+6. **Open:** are parts manifests visible before the first kill? Current lean: hidden until you've harvested one of that enemy, then remembered across runs.
+7. **Open:** raids have no turn limit, so waiting is free. If testers wait out patrols or timers, add a per-raid pressure clock.
+8. **Open:** is losing a limb on every break too harsh with only 6 limb slots in 1.0 and 4 in the prototype?
+
+---
+
+## Appendix A — Changes from v0.1
+
+| Area | v0.1 | v0.2 | Why |
+|------|------|------|-----|
+| Killing | Head or torso to 0 HP | Vitality pool; zones separate | Every kill ruined the best parts |
+| Flesh types | 9, of which avian, reptile, and prey had no donor in the roster | 3, all with donors | Parts could not be obtained |
+| Slots | 33 (documented as 31) | 16 | UI and content load; many slots barely mattered |
+| Enemies | 27 (documented as 24) | 12 | Scope |
+| Locations | 8 | 4 + finale | Scope |
+| Run length | 15–30 hours | 3–5 hours | Run-ending death didn't fit a 30-hour run |
+| Run-ending death | Brain-stem hit or drowning, with a "luck margin" | Broken while Threadbare | Avoidable and always announced |
+| First strike | 0 AP, always hits | Normal AP, always hits unaimed only | Free kills were the best strategy |
+| Rejection | No rates given | Rates and upkeep table | The core economy could not be evaluated |
+| Stats | Part stats × condition, *and* halved below 30% | Additive, four condition bands | Two overlapping rules |
+| 5 AP organ harvest | Impossible with a 4 AP body | Progress carries over between turns | Rules conflict |
+| Heat | Crown and Church | One track | Listed as a v0.1 risk |
+| Lair | Walkable map, 8 rooms, defense event | One screen, 6 stations, flat penalty | Scope |
+| Escalation | Every 7 days, no end | Every 6 days, 6 steps | Fits the shorter run |
+
+## Appendix B — After 1.0
+
+Kept for updates or a sequel. None of it should shape 1.0 code beyond keeping content
+data-driven. Full descriptions are in v0.1 (git history of this file).
+
+- **Flesh:** avian, reptile, prey, magical beast (mutation), mage flesh and the arcane branch. Each needs at least two donor enemies.
+- **Locations:** Castle Gatehouse, Castle Interior, Vessig's Tower, the Sunken Lair.
+- **Slots:** neck, shoulders, stomach, vocal tract, feet, split spine and paired organs.
+- **Systems:** splicing, grown armor, voice mimicry, permanent acclimation, roaming Inquisitor, captives, trophy wall, walkable lair, lair defense, separate Church Heat, masterwork gear.
+- **Fluids:** Quickening Broth, Stone Blood, Arcane Conductant, Wyrm Ash Tincture.

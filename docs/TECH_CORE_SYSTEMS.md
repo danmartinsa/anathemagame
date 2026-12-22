@@ -1,5 +1,8 @@
 # FLESHGOLEM: ANATHEMA — Technical Design: Scene, Movement, Player, Enemies & AI
 
+> **Superseded — do not build from this.** Written for GDD v0.1 and kept for history.
+> Use [`TECHNICAL_MASTER_PLAN.md`](TECHNICAL_MASTER_PLAN.md) and [`GDD.md`](GDD.md).
+
 **Companion to:** `docs/GDD.md`, `docs/IMPLEMENTATION_PLAN.md` (covers Stages 1, 2, 6, 7 at code level)
 **Scope:** scene representation & efficient generation, grid movement, the player entity,
 player control, obstacles (walls, boxes, doors), enemy entities, and enemy AI.
