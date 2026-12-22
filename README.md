@@ -78,8 +78,8 @@ and SDL3_ttf are used when found; otherwise they are fetched and built from sour
 | Document | Contents |
 |----------|----------|
 | [`docs/GDD.md`](docs/GDD.md) | Game design v0.2 — start here. Covers the prototype, 1.0 scope, and what changed from v0.1 |
-| [`docs/TECHNICAL_MASTER_PLAN.md`](docs/TECHNICAL_MASTER_PLAN.md) | Architecture, core systems, and staged roadmap. **Still written against GDD v0.1**; where they disagree, the GDD wins |
-| [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md), [`docs/TECH_CORE_SYSTEMS.md`](docs/TECH_CORE_SYSTEMS.md) | Earlier plans, merged into the master plan and kept for history |
+| [`docs/TECHNICAL_MASTER_PLAN.md`](docs/TECHNICAL_MASTER_PLAN.md) | Architecture, core systems, and staged roadmap for GDD v0.2. Where they disagree on a rule, the GDD wins |
+| [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md), [`docs/TECH_CORE_SYSTEMS.md`](docs/TECH_CORE_SYSTEMS.md) | Superseded by the master plan; kept for history |
 
 ## Status
 
@@ -101,6 +101,14 @@ Details are in [GDD §17](docs/GDD.md#17-scope-prototype-and-10).
 
 Prototype art: [DawnLike](assets/sprites/dawnlike/SOURCE.md) by DragonDePlatino, with
 the DawnBringer palette by DawnBringer, under CC-BY-SA 3.0.
+
+## License
+
+Copyright © 2026 Danilo Martins de Araujo. All rights reserved. The code and design
+documents are published for reading only; no license to reuse them is granted.
+
+Third-party assets keep their own licenses:
+[DawnLike](assets/sprites/dawnlike/LICENSE.txt), [Liberation Sans](assets/fonts/LICENSE.txt).
 
 ---
 

@@ -221,6 +221,11 @@ its slot provides, listed as a penalty line in the tooltip.
 **Baseline† (all-native common human):** Vitality 30, AP 6, carry 40 kg, move 1 AP,
 melee +0, accuracy 70%, vision 9, noise 3, Conspicuousness 0, regen 3 HP/part/day.
 
+**Part HP†:** Head 10, Torso 20, Arm 12, Leg 14, organs 6.
+
+**Rounding:** AP per turn and move cost round to the nearest 0.25 after everything is
+summed. A move never costs less than 0.5 AP. A diagonal adds 0.5 AP.
+
 ### 4.5 Conspicuousness
 
 0–100: how obviously inhuman you look. External parts only: human 0, undead 6 each†,
@@ -372,8 +377,8 @@ organs you don't graft.
 | **Grave Tincture** | Undead liver | Ignore Pain and Bleeding for 4 turns; both return afterward |
 
 **Blood vials** come from any living-flesh enemy that is Dying: 1 AP, one vial each.
-You can also draw your own at the lair: one vial for 5 Vitality, restored by 1 day of
-rest. Undead give none.
+You can also draw your own at the lair: one vial for 5 Vitality, which
+costs half a day of recovery (§14.1). Undead give none.
 
 **Prototype:** Binding Ichor and Iron Salt Wash only.
 
@@ -422,6 +427,13 @@ Enemies have four zones: head, torso, arms (forelegs on beasts), legs.
 | Arms | −25% | ×0.5 | Drops weapon, morale check | Arms, Hands |
 | Legs | −20% | ×0.5 | Crawls 1 tile per turn | Legs |
 
+Fractions of Vitality round up.
+
+**When the player is hit:** enemies don't aim. A hit lands on the torso 60%, an arm
+15%, a leg 15%, or the head 10%† of the time, left or right at random. It damages the
+part in that slot and removes Vitality by the table above. Organs are only hit when
+the external part covering them is already at 0 HP. Bosses may aim, and say so.
+
 The attack preview marks any wanted part in the targeted zone and shows its predicted
 harvest quality after the hit.
 
@@ -446,7 +458,8 @@ damage the specific part they land on.
 | Slash | Falchion | 6 | 1 | Middle ground |
 | Blunt | Club | 6, +2 Vitality | 0 | Organs ×0.7. Best against undead, which don't bleed |
 
-Bleeding stacks to 6 per turn. Remaining types: Burn (ruins parts) and Toxin (Vitality
+Armor reduces each hit by a fixed amount, to a minimum of 1. Bleeding stacks to 6 and
+is applied at the start of the bleeding character's own turn. Remaining types: Burn (ruins parts) and Toxin (Vitality
 only, ignores armor).
 
 **What this produces.** Simulated with 70% accuracy, 3 attacks per turn, and the
@@ -479,7 +492,7 @@ at 0 HP).
 
 ### 7.6 Dying and Dead
 
-- **Dying** lasts 3 turns. The enemy is helpless; this is the organ window.
+- **Dying** lasts 3 full player turns, not counting the one it started in. The enemy is helpless; this is the organ window.
 - Then it is **Dead**. External parts remain available; organs do not (exception in §5.2).
 - Attacking a Dying enemy (2 AP) finishes it immediately, if you need the noise to stop.
 - Undead go through the same states.
@@ -698,6 +711,9 @@ Time moves in half-days.
 
 Typical loop: 1.5 days out and back, 1.5–2 days at the lair. Brewing, research, and
 healing continue while other activities take time; surgery and rest occupy you.
+
+**Recovery:** Vitality returns at 10 per day† and parts heal at their regen rate, at the
+lair only. Treating a part at 0 HP starts it healing again.
 
 ### 14.2 Broken
 

@@ -1,15 +1,14 @@
 # FLESHGOLEM: ANATHEMA — Technical Master Plan
 
-**Companion to:** `docs/GDD.md` (v0.1)
-**Merges:** `docs/IMPLEMENTATION_PLAN.md` (staged roadmap) and `docs/TECH_CORE_SYSTEMS.md`
-(scene/movement/player/enemy/AI deep dive) into one reference, enriched with additional
-code, formulas, and cross-links between "what to build, in what order" and "exactly how
-it works." The two source documents remain in the repo for history; **this is the
-document to keep current going forward.**
+**Companion to:** `docs/GDD.md` (v0.2). If this document and the GDD disagree about a
+rule, the GDD wins. This document decides how rules are built, and in what order.
+**Supersedes:** `docs/IMPLEMENTATION_PLAN.md` and `docs/TECH_CORE_SYSTEMS.md`, kept for
+history only.
 **Codebase:** C++20, SDL3 3.4.x, EnTT 3.16, glm 1.0, SDL3_ttf 3.2 — CMake, system-first
 with FetchContent fallback.
-**Current state:** engine/game scaffold in place (`Application` shell, `GameInterface`,
-`Resources`, empty `components.h`).
+**Current state:** a movement testbed. A player sprite walks a hardcoded 10×8 room with
+tweening, animation, and a follow camera. There is no `sim/` layer, no `data/`, and no
+`tests/` target yet. See [§19](#19-stage-0--engine-foundations) for what Stage 0 still owes.
 
 ---
 
@@ -27,6 +26,27 @@ with FetchContent fallback.
 If a Part III step and a Part II section ever disagree, **Part II is authoritative for
 mechanics, Part III is authoritative for sequencing** — file a doc-fix rather than
 picking one arbitrarily.
+
+### Prototype first
+
+Stages 1–4 build the GDD §17 prototype and end at a decision point. **Nothing past
+Stage 4 is committed work until the playtest passes.** Part II describes the full 1.0
+systems, so check this table before building one:
+
+| Part II section | In the prototype (Stages 1–3) | Waits for Stage 5+ |
+|-----------------|-------------------------------|--------------------|
+| §5 Scene, §10 Movement | `Map`, occupancy, one floor, A*, bump | Multi-floor |
+| §6 Obstacles | Walls only | Props, doors, pushing |
+| §7 Generation | — (one authored map) | All of it |
+| §8 Rendering | Terrain, actors, corpses, floaters | Fog, remembered props |
+| §9 Field of view | — (whole map visible) | All of it |
+| §12 Player control | Step, attack, zone targeting, harvest, end turn | Throwing, modal inventory |
+| §14 Enemy AI | `rusher` and the three bleeding responses | Perception, awareness, other behaviors |
+| §15 Combat | All melee rules | Ranged, thrown, armor items |
+| §16 Body | 8 slots, 3 flesh types, 1 resonance | 16 slots, 6 resonances |
+| §17 Harvest & items | Harvest, haul weight, spoilage, one kit | Inventory, equipment, containers |
+
+**The engine gets a feature only when the next playable build needs it.**
 
 ---
 
@@ -51,16 +71,16 @@ picking one arbitrarily.
 - [14. Enemy AI](#14-enemy-ai)
 - [15. Combat & Damage Resolution](#15-combat--damage-resolution)
 - [16. Body Schema & Derived Stats](#16-body-schema--derived-stats)
-- [17. Items, Inventory & Harvesting](#17-items-inventory--harvesting)
+- [17. Items, Harvesting & Extraction](#17-items-harvesting--extraction)
 - [18. Determinism, Testing & Performance Budgets](#18-determinism-testing--performance-budgets)
 
 **Part III — Staged Implementation Roadmap**
 - [19. Stage 0 — Engine Foundations](#19-stage-0--engine-foundations)
 - [20. Stage 1 — Grid World & Turn Loop](#20-stage-1--grid-world--turn-loop)
-- [21. Stage 2 — Combat Vertical Slice ★ Milestone A](#21-stage-2--combat-vertical-slice--milestone-a)
-- [22. Stage 3 — Body Schema & Flesh Simulation](#22-stage-3--body-schema--flesh-simulation)
-- [23. Stage 4 — Items, Inventory & Harvesting](#23-stage-4--items-inventory--harvesting)
-- [24. Stage 5 — The Lair & the Calendar ★ Milestone B](#24-stage-5--the-lair--the-calendar--milestone-b)
+- [21. Stage 2 — Combat & Harvest ★ Milestone A](#21-stage-2--combat--harvest--milestone-a)
+- [22. Stage 3 — The Closed Loop ★ Milestone B](#22-stage-3--the-closed-loop--milestone-b)
+- [23. Stage 4 — Playtest & Decision ★ Gate](#23-stage-4--playtest--decision--gate)
+- [24. Stage 5 — Full Body, Items & Lair](#24-stage-5--full-body-items--lair)
 - [25. Stage 6 — Procedural Raid Generation](#25-stage-6--procedural-raid-generation)
 - [26. Stage 7 — AI, Stealth & Alarms ★ Milestone C](#26-stage-7--ai-stealth--alarms--milestone-c)
 - [27. Stage 8 — Meta Layer](#27-stage-8--meta-layer)
@@ -92,13 +112,13 @@ picking one arbitrarily.
    using Action = std::variant<
        MoveAction, PathAction, WaitAction,
        OpenDoorAction, CloseDoorAction, PickLockAction, ForceAction, PushAction,
-       MeleeAttackAction, AimAction, GuardAction, TargetZoneAction,
-       HarvestExternalAction, HarvestOrganAction,
-       EndTurnAction /* grows per stage; see §21, §23 */>;
+       AttackAction, AimAction, GuardAction, BandageAction, GrappleAction,
+       TakeBloodAction, HarvestAction, FinishAction,
+       EndTurnAction /* grows per stage; see Part III */>;
 
    struct ApplyResult {
        bool consumed;                     // did this actually happen (false = illegal/no-op)
-       float apCost;
+       Ap   apCost;                       // quarter points, §2.3
        std::vector<SimEvent> events;      // for render/audio/log consumption
    };
 
@@ -110,7 +130,8 @@ picking one arbitrarily.
 
    ```cpp
    using SimEvent = std::variant<
-       MoveEvent, BumpEvent, HitEvent, MissEvent, ZoneDestroyedEvent, DeathEvent,
+       MoveEvent, BumpEvent, HitEvent, MissEvent, ZoneDestroyedEvent, BleedEvent,
+       DownedEvent, DeathEvent, BrokenEvent,
        DoorToggledEvent, PropDamagedEvent, NoiseEvent,
        GraftCompletedEvent, RejectionThresholdEvent, PartNecrosisEvent,
        ItemPickedUpEvent, HarvestCompletedEvent,
@@ -202,8 +223,8 @@ picking one arbitrarily.
 
 ```cpp
 // sim/gridmath.h
-inline constexpr int   kTileSize   = 32;          // px, render-side constant
-inline constexpr float kDiagCost   = 1.5f;        // AP multiplier for diagonals
+inline constexpr int kTileSize  = 16;   // px, render-side constant (DawnLike's native size)
+inline constexpr Ap  kDiagExtra = 2;    // +0.5 AP for a diagonal, in quarter points
 
 inline int TileIndex(glm::ivec2 p, int mapWidth) { return p.y * mapWidth + p.x; }
 
@@ -229,25 +250,25 @@ anything fancier (chunking, flow fields, nav meshes) is unjustified complexity.
 - All sim randomness from seeded PCG32 streams on `World` (`rngGen`, `rngCombat`, `rngAi`).
 
   ```cpp
-  // engine/rng.h — ~30-line PCG32, own implementation (no heavy dep, seedable streams)
-  struct Rng {
-      uint64_t state = 0, inc = 1;
-      explicit Rng(uint64_t seed, uint64_t stream = 1);   // advances state once
-      uint32_t NextU32();                                 // PCG XSH-RR core
-      int      Range(int loInclusive, int hiInclusive);
-      bool     Chance(float p01);
-      template <typename T>
-      const T& Pick(std::span<const T> items) { return items[Range(0, (int)items.size() - 1)]; }
+  // engine/rng.h — exists
+  class Rng {
+  public:
+      explicit Rng(Uint64 seed = 0, Uint64 stream = 1);
+      Uint32 Next();                                      // PCG XSH-RR core
+      int    Range(int lo, int hi);                       // inclusive
+      bool   Chance(float probability);
+      template <typename T> const T& Pick(std::span<const T> items);
   };
-  // Doctest: Rng(seed).NextU32() sequence is identical across two independently
-  // constructed instances with the same seed — this is the load-bearing test for
-  // every "same seed -> same result" claim elsewhere in this document.
+  // Move RngSelfTest() into tests/test_rng.cpp when the test target lands (§19.1).
+  // The class needs its state exposed to the save code (§20.6).
   ```
 
 - Iteration over actors always in a **stable order** (see [§14.7](#147-stable-actor-ordering)) — never raw
   `registry.view` order, which EnTT does not guarantee across mutations.
-- No floats in *rules decisions* where avoidable: AP is `float` but only ever sums
-  multiples of 0.25; positions are ints; hit chances are int percent.
+- No floats in *rules decisions* where avoidable. AP is an integer count of quarter
+  points (`using Ap = int;`, 1 AP = 4), so costs compare exactly. Positions, HP,
+  Vitality, and hit chances are ints. The calendar counts half-days as ints. Rejection
+  and condition are floats, compared only against thresholds.
 
 ---
 
@@ -261,6 +282,8 @@ fleshgolem/
 │   ├── parts.json
 │   ├── items.json
 │   ├── enemies.json
+│   ├── weapons.json
+│   ├── rules.json               # † balance values: AP costs, bleed cap, rejection, spoilage
 │   ├── fluids.json
 │   ├── recipes.json
 │   ├── research.json
@@ -289,6 +312,8 @@ fleshgolem/
 │   ├── test_path.cpp
 │   ├── test_body.cpp
 │   ├── test_combat.cpp
+│   ├── test_balance.cpp        # reproduces the GDD §7.4 and §5.4 tables
+│   ├── test_save.cpp
 │   ├── test_gen.cpp
 │   ├── test_ai.cpp
 │   ├── test_turns.cpp
@@ -321,7 +346,7 @@ fleshgolem/
         │   ├── ai.h/.cpp        # Brain::Decide + ai_util.h behaviors
         │   ├── stealth.h/.cpp   # perception, awareness, alarm
         │   ├── inventory.h/.cpp
-        │   ├── harvest.h/.cpp
+        │   ├── harvest.h/.cpp   # quality, spoilage, harvest progress
         │   ├── lair.h/.cpp
         │   ├── calendar.h/.cpp
         │   ├── heat.h/.cpp
@@ -358,10 +383,11 @@ fleshgolem/
 | RNG | PCG32, own 30-line implementation in `engine/rng.h` (§2.3) | Determinism, seedable streams, no heavy dep |
 | Fixed-point vs float | `float` ok in sim (no cross-machine lockstep needed); all *rules* integer/percent based | Simplicity; determinism within one platform is enough |
 | Coordinates | `glm::ivec2` for tiles, `glm::vec2` for render positions (§2.1) | glm already linked |
-| Content IDs | Interned `DefId<Tag>` wrapping `uint32_t` (§1.7) | Type-safe, cache-friendly, no pointer churn across save/load |
-| Save format | JSON in v-slice stages, switch to versioned binary (or compressed JSON) in Stage 8 | Debuggability first |
+| Content IDs | Interned `DefId<Tag>` wrapping `uint32_t` (§1, principle 7) | Type-safe, cache-friendly, no pointer churn across save/load |
+| Save format | Versioned JSON from **Stage 1**; consider compressing it in Stage 8 | Saving is cheap while the state is small and painful to retrofit |
 | Strings shown to player | All UI strings via one `strings.json` from Stage 5 onward | Localization door stays open |
-| CI | Optional but recommended early: GitHub Actions, Linux build + tests | Catch breakage while codebase is small |
+| CI | GitHub Actions from Stage 1: Linux **and Windows** build + tests | Most players will be on Windows; find breakage while the codebase is small |
+| Balance values | GDD numbers marked † live in `data/`, never in code | Tuning is expected to change all of them |
 
 **Definition of Done applies to every step:** compiles clean (`-Wall -Wextra`),
 clang-format clean, new sim logic has at least one doctest case, feature demonstrably
@@ -481,7 +507,7 @@ entities simply don't get turns (frozen world, Quasimorph-style). `World` holds
 `std::vector<Floor>` and an `activeFloor` index. Cross-floor sound/alarm is handled
 at the location-rules level (a raised alarm sets faction alertness on all floors),
 not by simulating inactive floors. See [§6.3 Doors](#63-doors) and
-[§25.4 Location signature mechanics](#254-location-signature-mechanics).
+[§25.4 Location signature mechanics](#25-stage-6--procedural-raid-generation).
 
 ---
 
@@ -494,9 +520,9 @@ not by simulating inactive floors. See [§6.3 Doors](#63-doors) and
   — the renderer computes a 4-bit neighbor mask (`N|E|S|W` walls present) per visible
   wall tile each frame and picks from a 16-entry sprite table. 80×80 worst case is
   trivial, and generation code stays free of cosmetic concerns.
-- Destructible walls (rare; alchemical bomb): swap terrain to `rubble` (move cost
+- Destructible walls (rare; fire flask): swap terrain to `rubble` (move cost
   2.0, no sight block), emit a big noise event. Terrain swap is legal at runtime; FOV
-  and paths recompute naturally since nothing caches terrain across turns (§10.6).
+  and paths recompute naturally since nothing caches terrain across turns (§14.6).
 
 ### 6.2 Boxes, crates, barrels, furniture (entity-based)
 
@@ -519,14 +545,14 @@ Prop definition examples:
 | Stacked crates | yes | yes | 20 | no | The "tall" variant generation uses along walls |
 | Barrel | yes | no | 8 | yes (25) | May be `Container(oil)` → Burn interaction |
 | Table | yes | no | 15 | yes (60) | Flip action (1 AP): becomes directional low cover* |
-| Bookshelf | yes | yes | 25 | no | Container (tower/monastery loot) |
+| Bookshelf | yes | yes | 25 | no | Container (monastery loot) |
 | Rubble pile | no (cost 2.0) | no | — | no | Terrain, not a prop — listed for contrast |
 
 \* "Cover" in v1 is deliberately shallow: attacking a target adjacent-behind a
-`BlocksMove && !BlocksSight` prop from the far side gives the defender +15 evasion.
+`BlocksMove && !BlocksSight` prop from the far side costs the attacker 15% accuracy.
 One rule, no cover system. (GDD has no overwatch/cover core; this is flavor.)
 
-**Push rules** (`PushAction`, 1 AP): pusher must have Str ≥ prop weight threshold
+**Push rules** (`PushAction`, 1 AP): pusher's carry capacity must be ≥ the prop's weight
 (derived stat); target tile must be free (`!BlocksMove`); the prop moves 1 tile in
 the push direction, emits noise (weight-scaled). Pushing into an enemy is not
 allowed in v1 (no crush mechanics — cut-list candidate that stays cut).
@@ -547,7 +573,7 @@ struct Door { bool open; bool locked; int lockTier; bool jammed; };
   added on toggle — EnTT add/remove is cheap and keeps the §5.4 queries branchless).
 - `OpenDoorAction` (1 AP), `CloseDoorAction` (1 AP), `PickLockAction` (2 AP, needs
   lockpicks, success = lockpick tier + Hands fine-work vs lockTier, failure emits
-  noise), `ForceAction` (2 AP, Str check, always loud, may jam the door permanently
+  noise), `ForceAction` (2 AP, melee-bonus check, always loud, may jam the door permanently
   open/broken).
 - Doors are placed only on template-declared door sockets (§7.2), guaranteeing they
   always sit in a 1-wide wall gap — no orphan-door validation needed at runtime.
@@ -693,7 +719,7 @@ constraint solver.
 **Spawning:**
 
 - Resolve each template spawn marker class through the archetype spawn table,
-  scaled by difficulty inputs (heat, escalation week, fortification count):
+  scaled by difficulty inputs (heat, escalation step, fortification count):
   tables map class → weighted list of enemy defs + count modifiers.
 - **Patrol routes:** for each spawned patroller, build a waypoint loop: its own
   room's socket tiles + the sockets of 1–2 adjacent rooms (walk the room graph, not
@@ -701,13 +727,13 @@ constraint solver.
   `Patrol { std::vector<glm::ivec2> waypoints; int current; }`.
 - Loot markers roll their tables into `Container` inventories now (generation time),
   so save files and determinism don't depend on open-time rolls.
-- Opportunities (GDD §10.2): 0–2 rolls, each claims a compatible marker
+- Opportunities (GDD §10.2): 0–1 rolls, each claims a compatible marker
   (caged beast needs a `cage` marker, etc.). Templates advertise what they support.
 
 ### 7.7 Finalize
 
 - Entry zone = entry room's socket-adjacent exterior tiles; flagged on the map;
-  extraction check is `player on entry-zone tile` ([§23.6](#236-ground-items-containers-extraction)).
+  extraction check is `player on entry-zone tile` ([§17.6](#176-haul-and-extraction)).
 - Baked light pass: light sources (torch props from templates, windows by archetype
   daylight rule) → additive falloff into `Tile::lightLevel`. Dynamic lights (carried
   lantern) are a render/stealth-time overlay, not re-baking.
@@ -717,7 +743,7 @@ constraint solver.
 ### 7.8 Location signature rules hook
 
 Per-archetype special rules attach at finalize time, one small interface implemented
-per archetype (Stage 6.4 in the roadmap, [§25.4](#254-location-signature-mechanics)):
+per archetype (Stage 6.4 in the roadmap, [§25.4](#25-stage-6--procedural-raid-generation)):
 
 ```cpp
 // sim/location_rules.h
@@ -725,7 +751,7 @@ enum class AlarmStage { None, Suspicious, Alerted, FullLockdown };
 
 struct LocationRules {
     virtual ~LocationRules() = default;
-    virtual void OnAlarm(World&, AlarmStage stage) {}       // e.g. gatehouse portcullis drop
+    virtual void OnAlarm(World&, AlarmStage stage) {}       // e.g. the crypt bell seals the main exit
     virtual void OnTurnStart(World&) {}                     // e.g. village muster countdown
     virtual void OnCorpseFound(World&, entt::entity corpse, entt::entity finder) {}
 };
@@ -790,7 +816,9 @@ void ComputeFov(const World& w, glm::ivec2 origin, int radius,
 
 ### 10.1 Movement rules (sim)
 
-- 8-directional. Cost = `terrainCost × (diagonal ? 1.5 : 1.0) × encumbrance × legStat`.
+- 8-directional. Costs add, matching GDD §4.4:
+  `terrain + legs + encumbrance + sprint + (diagonal ? 0.5 : 0)`, rounded to the nearest
+  0.25 AP, minimum 0.5.
 - **No corner cutting:** a diagonal step `(dx,dy)` is legal only if *both*
   orthogonal neighbors `(dx,0)` and `(0,dy)` are `!BlocksMove`. (Prevents slipping
   between a wall corner and a crate — the classic grid exploit.)
@@ -798,7 +826,7 @@ void ComputeFov(const World& w, glm::ivec2 origin, int radius,
   never an error:
   - enemy actor → melee attack (default zone),
   - closed door → open (or begin lockpick prompt if locked),
-  - pushable prop and Str sufficient → push,
+  - pushable prop and enough carry capacity → push,
   - otherwise → no-op, 0 AP, UI nudge.
 
 ```cpp
@@ -831,8 +859,9 @@ Implementation notes:
 - **Node storage:** flat arrays sized to the map (`gCost`, `parent`, `generation`
   stamp) reused across queries — zero allocation per query after warmup. A
   `generation` counter avoids clearing arrays between queries.
-- **Heuristic:** octile distance `max(dx,dy) + 0.5*min(dx,dy)`, admissible for our
-  costs; scaled by min terrain cost.
+- **Heuristic:** `minStep * max(dx,dy) + kDiagExtra * min(dx,dy)`, where `minStep` is the
+  cheapest cardinal step this mover can take. Admissible because the diagonal surcharge
+  is a flat addition.
 - **Costs:** g-cost uses real terrain costs so paths prefer roads over rubble.
   Closed *unlocked* doors cost +1 (the open action) rather than blocking — paths
   route through doors naturally. Locked doors block for AI, cost +3 for the player
@@ -857,7 +886,8 @@ never true map data. The preview must not leak information).
 ```cpp
 // Player = the same components enemies use, plus:
 PlayerTag        {}
-Body             { ... }        // full 31-slot schema (§16); enemies use ZonedHealth (§15.1)
+Body             { ... }        // graft slots (§16); enemies use ZonedHealth (§15.1)
+Vitality         { ... }        // shared with enemies (§15.1); max comes from Body
 Inventory        { ... }
 Equipped         { ... }
 SerumState       { active[2]; }
@@ -869,7 +899,7 @@ GridPos, Facing, Actor{apMax, ap, initiative, faction}, Renderable, Name, Noise{
 
 One entity, no special cases in movement/combat/FOV code paths — systems check for
 `Body` vs `ZonedHealth` only inside damage application, behind one function
-(`ApplyDamage(World&, entt::entity, const DamagePacket&, ZoneId)`, [§15.2](#152-damage-model)).
+(`ApplyHit(World&, entt::entity, const AttackProfile&, ZoneId)`, [§15.2](#152-damage-model)).
 
 ### 11.2 Derived stats plumbing
 
@@ -883,7 +913,7 @@ wolf-leg graft *provably* affects everything it should. Full struct in
 ### 11.3 Granted actions
 
 The player's action menu = base actions + weapon actions + `grantedActions` from
-every functional body part (GDD §7.6). Materialized as a small vector of
+every functional body part (GDD §7.7). Materialized as a small vector of
 `ActionDefId` on rebuild; UI renders from it; hotkeys 1–4 bind to it. An action
 whose source part is impaired shows disabled-with-reason (Pillar P5).
 
@@ -914,13 +944,13 @@ This kills the "walked while inventory open" class of bug by construction.
 | LMB enemy | Attack default zone (if adjacent/armed) else path-to-range preview |
 | RMB enemy | Zone-targeting radial (`Targeting` context) |
 | `g` | Pickup / interact prompt on current tile |
-| `h` | Harvest menu on adjacent corpse |
+| `h` | Harvest menu on an adjacent Dying or Dead enemy |
 | `1–4` | Quick slots / granted actions |
 | `Tab` | Cycle visible enemies (keyboard target lock) |
 | `b` / `i` / `l` | Body screen / inventory / message log |
 | Hold `Alt` | Info overlay: threat ranges, noise radius preview, harvest tints |
 
-Everything rebindable via `data/bindings.json` ([§19.3](#193--input-mapping)). Full keyboard-only
+Everything rebindable via `data/bindings.json` ([§19.3](#19-stage-0--engine-foundations)). Full keyboard-only
 play is a hard requirement — mouse is sugar.
 
 ### 12.3 The turn-input loop (how input becomes sim)
@@ -958,7 +988,7 @@ Entering zone-targeting or a ranged/thrown action:
 
 - Highlights legal targets/tiles (from the action's range/LOS spec).
 - Shows the full hit-chance breakdown panel for the hovered zone *before* commit
-  (accuracy − evasion − zone penalty + aim + flank + light...; every term listed —
+  (accuracy − zone penalty + aim − pain...; every term listed —
   see [§15.3](#153-attacks--hit-chance) for the exact formula).
 - Esc/RMB cancels with no AP spent. Commit applies and pops.
 
@@ -977,7 +1007,9 @@ Entering zone-targeting or a ranged/thrown action:
 ```cpp
 GridPos, Facing, Renderable, Name
 Actor        { apMax, ap, initiative, faction }
-ZonedHealth  { head, torso, arms, legs }      // simplified schema (GDD: enemies); see §15.1
+ZonedHealth  { head, torso, arms, legs }      // §15.1
+Vitality     { current, max, bleed }          // §15.1
+Life         { Alive | Dying | Dead }         // §15.1
 EnemyDef     { EnemyDefId def; }              // -> stats, sprites, parts manifest
 Awareness    { float meter; AwareState state; glm::ivec2 lastStimulus; }
 Perception   { visionRange, fovDeg, hearingRadius, smellRadius? }
@@ -991,37 +1023,40 @@ Morale       { fleeThresholdPct }             // humans mostly
 
 ```json
 {
-  "id": "castle_guard",
-  "name": "Castle Guard",
-  "faction": "greyspire",
+  "id": "militiaman",
+  "name": "Militiaman",
+  "faction": "village",
+  "flesh": "human_common",
   "ap": 5, "initiative": 3,
-  "zones": {
-    "head":  {"hp": 8,  "armor": {"slash": 2, "blunt": 1}},
-    "torso": {"hp": 22, "armor": {"slash": 3, "pierce": 2}},
-    "arms":  {"hp": 10}, "legs": {"hp": 12}
-  },
-  "melee": {"damage": [5, "slash"], "accuracy": 65},
-  "perception": {"vision": 9, "fovDeg": 120, "hearing": 6},
-  "behavior": "guard_patrol",
-  "morale": {"fleeAtPct": 0},
+  "vitality": 16, "bleeds": true, "armor": 1,
+  "zones": { "head": 8, "torso": 18, "arms": 10, "legs": 12 },
+  "attack": {"weapon": "spear", "accuracy": 60},
+  "behavior": "rusher",
+  "bleedResponse": "bandage",
+  "fleeAtPct": 0,
   "parts": [
-    {"part": "human_cond_arm",  "zone": "arms",  "quality": 0.9},
-    {"part": "human_cond_torso","zone": "torso", "quality": 0.9},
-    {"part": "human_heart",     "zone": "torso", "organ": true}
-  ],
-  "loot": "guard_gear"
+    {"part": "human_arm",    "zone": "arms",  "count": 2},
+    {"part": "human_torso",  "zone": "torso"},
+    {"part": "human_heart",  "zone": "torso", "organ": true},
+    {"part": "human_spleen", "zone": "torso", "organ": true}
+  ]
 }
 ```
 
-The **parts manifest binds harvest to zones**: destroy the arms zone, ruin the arm
-parts (condition × 0.3). This is the data link that makes "kill carefully" real —
-see [§15.1](#151-health--zones) for how zone destruction maps to harvest quality.
+Stage 7 adds a `perception` block. Prototype values for all three enemies are in GDD §11.2.
+
+The **parts manifest binds harvest to zones**: a part's quality depends on the HP left
+in its zone, and a destroyed zone yields nothing. This is the data link that makes
+"kill carefully" real — see [§17.2](#172-harvest-quality).
+
+The loader rejects a flesh type supplied by fewer than two enemies (GDD §5.1). The
+prototype, with one enemy per type, downgrades that to a warning.
 
 ### 13.3 Spawning
 
 `Spawn(World&, EnemyDefId, glm::ivec2)` builds the component set from the def.
 All numbers flow from JSON; there is no per-enemy C++ except behaviors ([§14.4](#144-behaviors--utility-selector-not-a-bt-framework))
-and the five scripted bosses ([§28.1](#281-remaining-six-location-archetypes)).
+and the two scripted bosses ([§28.1](#28-stage-9--content-fill--balancing)).
 
 ---
 
@@ -1068,7 +1103,7 @@ Per enemy, per its turn (not per frame — turn-based):
 
 | State | Threshold | Behavior overlay |
 |-------|-----------|------------------|
-| **Unaware** | meter < 40 | Base behavior (patrol/post/prowl). First strike vs these = free action (GDD §8) |
+| **Unaware** | meter < 40 | Base behavior (patrol/post/prowl). An unaimed first strike always hits, at normal AP cost (GDD §8) |
 | **Suspicious** | 40–99 | Move to investigate `lastStimulus` tile; look around (facing sweeps); decay back after N turns without stimulus |
 | **Alerted** | ≥ 100 | Combat behavior; **shout** — every same-faction actor within shout radius gains +60 meter and the stimulus tile; may trigger location alarm (per LocationRules, §7.8) |
 
@@ -1082,11 +1117,11 @@ re-alert forever.
 Each `BehaviorId` is a hand-written C++ function ~30–80 lines:
 `Action Decide(const World&, entt::entity self)`. Shared building blocks
 (`StepToward`, `StepAway`, `BestAdjacentAttack`, `SeekLastStimulus`, `AtWaypoint`)
-live in `ai_util.h`. No generic tree/utility framework in v1 — eight behaviors do
+live in `ai_util.h`. No generic tree/utility framework in v1 — seven behaviors do
 not justify one; the plan's "~500 line" budget is for these functions *total*.
 
 Concrete shape of the simplest one, `guard_post`, to make the interface unambiguous
-before the other seven are written against it:
+before the others are written against it:
 
 ```cpp
 // sim/ai_util.h — shared building blocks
@@ -1115,14 +1150,22 @@ Action Decide_GuardPost(const World& w, entt::entity self) {
 | `guard_post` | Stand at post tile, sweep facing 90° every 2 turns | Melee approach + attack; returns to post when calm |
 | `guard_patrol` | Walk `Patrol` loop; pause 1 turn at waypoints | As above; resumes patrol from nearest waypoint |
 | `pack_hunter` | Prowl (random walk biased to den) | **Flank:** steer to the side slot (§14.5); attack when ≥2 packmates adjacent-capable or self is blocked from waiting |
-| `archer` | Post behavior | Keep `[3, visionRange−1]` band: step away if closer, shoot if LOS, reposition if no LOS (never spends last AP stepping into melee ring) |
+| `slinger` | Post behavior | Keep `[3, visionRange−1]` band: step away if closer, shoot if LOS, reposition if no LOS (never spends last AP stepping into melee ring) |
 | `coward` | Flee work/idle | Run toward map-edge flee target or alarm point; **reaching the edge = witness report** (heat hook, §27.2) |
-| `zealot` | Post/patrol | Rusher, +damage under chant aura, never morale-breaks |
-| `formation` | Patrol near sergeant | Hold within 2 tiles of sergeant, attack what he attacks; sergeant dead → becomes `guard_patrol` with −20 morale threshold shift |
-| `boss_*` | scripted per boss ([§28.1](#281-remaining-six-location-archetypes)) | scripted |
+| `zealot` | Post/patrol | Rusher, +damage while the crypt bell rings, never morale-breaks |
+| `boss_*` | scripted per boss ([§28.1](#28-stage-9--content-fill--balancing)) | scripted |
 
-Morale: humans with `Morale` check at zone-destruction and at `< fleeAtPct` total
-HP → swap to `coward` permanently. Knights have `fleeAtPct: 0` (never), brigands 30.
+Morale: humans check when their arms zone is destroyed and at `< fleeAtPct` Vitality →
+swap to `coward` permanently. Brigands use 30; zealots never flee.
+
+**Bleeding responses** (GDD §7.4) run before the behavior and are needed in the
+prototype, because without them hit-and-retreat wins every fight:
+
+| `bleedResponse` | Rule |
+|-----------------|------|
+| `bandage` | Bleeding and no threat adjacent → `BandageAction` (2 AP) |
+| `frenzy` | Bleeding and below half Vitality → rush, +1 damage, never retreats |
+| `none` | Undead. They don't bleed |
 
 ### 14.5 Pack flanking (the one nontrivial group maneuver)
 
@@ -1166,7 +1209,7 @@ Cheap slot assignment, no reservations system:
 The turn system iterates a **sorted snapshot**: `std::vector<entt::entity>` of the
 faction's actors, sorted by (initiative desc, entity id asc), captured at phase
 start. Death during the phase marks entities skipped (registry validity check at
-their slot); spawns during a phase (summons) act next phase. This single convention
+their slot); spawns during a phase (reinforcements) act next phase. This single convention
 removes the entire class of "AI order changed after registry churn" determinism bugs.
 
 ### 14.8 AI cheating policy (explicit)
@@ -1181,294 +1224,330 @@ about itself and its faction blackboard. Violations are bugs, not tuning.
 
 ## 15. Combat & Damage Resolution
 
-*(This section formalizes the mechanics that the roadmap's Stage 2 introduces —
-see [§21](#21-stage-2--combat-vertical-slice--milestone-a) for sequencing. Enemy bodies use the simplified 4-zone schema below;
-the player's full 31-slot body is [§16](#16-body-schema--derived-stats).)*
+*(Implements GDD §7. Built in Stage 2, [§21](#21-stage-2--combat--harvest--milestone-a).)*
 
-### 15.1 Health & zones
+### 15.1 Zones, Vitality, and life state
+
+Zone HP and life are separate (GDD §7.4). Destroying a zone never kills by itself, and
+killing never requires destroying a zone.
 
 ```cpp
-struct Zone { int hp, hpMax; std::unordered_map<DamageType, int> armor; bool destroyed; };
-struct ZonedHealth { std::array<Zone, 4> zones; }; // Head, Torso, Arms, Legs
+// sim/combat.h
+enum class DamageType { Pierce, Slash, Blunt, Burn, Toxin };
+enum class ZoneId     { Head, Torso, Arms, Legs };
+enum class LifeState  { Alive, Dying, Dead };
+
+struct Zone {
+    int  hp = 0, hpMax = 0, armor = 0;
+    int  bluntTaken = 0, totalTaken = 0;   // decides the harvest "cause" factor, §17.2
+    bool burned = false;
+};
+struct Vitality { int current = 0, max = 0, bleed = 0; };
+struct Life     { LifeState state = LifeState::Alive; int turnsLeft = 0; int downedOnTurn = -1; };
+struct ZonedHealth { std::array<Zone, 4> zones; };
 ```
 
-Death when torso or head reaches 0 (beasts: torso only). `Corpse` component created
-on death, carrying the dead entity's parts manifest reference (§13.2) and a
-`killDamageType` (drives butchery-quality, §17.4).
+`Vitality` and `Life` are on enemies and the player. Enemies pair them with
+`ZonedHealth`; the player pairs them with `Body` ([§16](#16-body-schema--derived-stats)).
 
-Zone destruction side effects (returned in the `ApplyResult` events for UI, and
-applied immediately): arm destroyed → drop-weapon flag; leg destroyed → movement
-crippled flag; either destroyed zone multiplies harvestable-part condition from that
-zone by 0.3 (§13.2 parts manifest).
+| Zone at 0 HP | Effect |
+|--------------|--------|
+| Head | Stunned 1 turn |
+| Torso | Cannot Guard or sprint |
+| Arms | Drops weapon, morale check |
+| Legs | Moves 1 tile per turn |
+
+**Life timer.** At 0 Vitality an enemy becomes `Dying` with `turnsLeft = 3`. The timer
+drops at the end of each player phase, except the phase it went down in, so the player
+always gets three full turns. At 0 it becomes `Dead`, and `turnsLeft = 2` then counts
+the Liver/Kidneys window the same way. `Dying` actors take no turn and don't block sight;
+they still occupy their tile.
+
+The player at 0 Vitality emits `BrokenEvent` instead. The raid ends; [§16.7](#167-broken-and-threadbare) decides the rest.
 
 ### 15.2 Damage model
 
 ```cpp
 // sim/combat.h
-struct DamagePacket { DamageType type; int amount; };   // Slash…Toxin per GDD §7.4
+struct AttackProfile { DamageType type; int damage; int bleed; int shock; };
+struct HitResult     { int zoneLoss; int vitalityLoss; bool zoneDestroyed; bool downed; };
 
-int ResolveDamage(const Zone& zone, const ResistTable& resist, DamagePacket packet) {
-    int   afterArmor  = std::max(0, packet.amount - zone.ArmorFor(packet.type));
-    float resistMult  = 1.0f - resist.PercentFor(packet.type);   // 0..1, data-driven per enemy def
-    return static_cast<int>(std::round(afterArmor * resistMult));
+inline constexpr int kMaxBleed = 6;
+
+// Vitality multiplier in halves, so the math stays in ints: head x2, torso x1, limbs x0.5.
+constexpr int VitalityHalves(ZoneId z) {
+    return z == ZoneId::Head ? 4 : z == ZoneId::Torso ? 2 : 1;
 }
-// Resolution pipeline: zone armor -> resist table -> hp.
-// Emits: HitEvent, ZoneDestroyedEvent (on threshold cross), DeathEvent (on kill).
+
+inline HitResult ResolveHit(Zone& zone, Vitality& vit, const AttackProfile& atk,
+                            ZoneId id, bool canBleed, bool guarding) {
+    int loss = atk.type == DamageType::Toxin ? 0 : std::max(1, atk.damage - zone.armor);
+    int vitLoss = atk.type == DamageType::Toxin
+                      ? atk.damage
+                      : (loss * VitalityHalves(id) + 1) / 2 + atk.shock;   // rounds up
+    if (guarding) {
+        loss    = (loss + 1) / 2;
+        vitLoss = (vitLoss + 1) / 2;
+    }
+    const bool wasUp = zone.hp > 0, wasAlive = vit.current > 0;
+    zone.hp = std::max(0, zone.hp - loss);
+    zone.totalTaken += loss;
+    if (atk.type == DamageType::Blunt) zone.bluntTaken += loss;
+    if (atk.type == DamageType::Burn) zone.burned = true;
+    vit.current = std::max(0, vit.current - vitLoss);
+    if (canBleed) vit.bleed = std::min(kMaxBleed, vit.bleed + atk.bleed);
+    return {loss, vitLoss, wasUp && zone.hp == 0, wasAlive && vit.current == 0};
+}
+
+// Start of the bleeding actor's own turn. Never touches a zone.
+inline bool TickBleed(Vitality& vit) {
+    const bool wasAlive = vit.current > 0;
+    vit.current = std::max(0, vit.current - vit.bleed);
+    return wasAlive && vit.current == 0;   // true = went down this tick
+}
 ```
 
-Resist tables are data-driven per enemy def (§13.2); armor lives per-zone as shown
-in the JSON example.
+`ApplyHit(World&, target, profile, zone)` wraps this. It picks `ZonedHealth` or `Body`,
+applies the zone effects, and emits `HitEvent`, `ZoneDestroyedEvent`, and `DownedEvent`.
+Nothing else may change `Vitality` or `Zone` during a raid.
 
 ### 15.3 Attacks & hit chance
 
 ```cpp
-struct MeleeAttackAction { entt::entity target; std::optional<ZoneId> zone; };
+struct AttackAction { entt::entity target; std::optional<ZoneId> zone; ActionDefId source; };
 
-struct HitChanceBreakdown {
-    int accuracy, evasion, zonePenalty, aimBonus, flankBonus, lightPenalty;
-    int total;   // clamped [5, 95]
+struct HitChance {
+    int accuracy, zonePenalty, aimBonus, painPenalty, coverPenalty;
+    int  total;        // clamped [5, 95]
+    bool guaranteed;   // unaimed strike on an Unaware target (GDD §8)
 };
-
-int ZonePenalty(ZoneId zone) {
-    switch (zone) {
-        case ZoneId::Head:  return -40;
-        case ZoneId::Arms:  return -25;
-        case ZoneId::Legs:  return -20;
-        case ZoneId::Torso: default: return 0;
-    }
-}
-
-HitChanceBreakdown ComputeHitChance(const World& w, entt::entity attacker,
-                                     entt::entity target, ZoneId zone) {
-    HitChanceBreakdown b{};
-    b.accuracy    = DerivedStatsOf(w, attacker).accuracy.total;
-    b.evasion     = DerivedStatsOf(w, target).evasion.total;
-    b.zonePenalty = ZonePenalty(zone);
-    b.aimBonus    = HasAimStack(w, attacker) ? 15 : 0;      // AimAction, one stack
-    b.total = std::clamp(b.accuracy - b.evasion + b.zonePenalty + b.aimBonus, 5, 95);
-    return b;   // full breakdown surfaces in the targeting UI, §12.5 — every term listed (Pillar P5)
-}
 ```
 
-- `AimAction` (+15% accuracy, one stack, consumed on next attack).
-- `GuardAction`: flags the defender for **50% flat damage reduction** on the next
-  hit taken — a damage-mitigation effect, applied in `ResolveDamage`, *not* part of
-  the hit-chance formula above (kept as two separate, individually-legible rules
-  rather than one compound one, per Pillar P5).
-- `TargetZoneAction`: +1 AP surcharge over the default-zone attack, lets the player
-  pick the zone (defaults to torso otherwise).
+- Unaimed attacks hit the torso. Choosing a zone costs +1 AP: head −40, arms −25, legs −20.
+- `guaranteed` requires no chosen zone. AP cost never changes.
+- Aim gives +15% on the next attack and doesn't stack. Guard halves the next hit.
+- There is no evasion stat. Every term above appears in the preview (§12.5).
 
-Doctests: hit-chance formula table (accuracy/evasion/zone/aim combinations against
-known expected outputs), zone destruction side effects (§15.1).
+**Enemies hitting the player** don't choose a zone. After a successful roll, `rngCombat`
+picks torso 60%, arm 15%, leg 15%, head 10% (`rules.json`), then left or right.
 
-### 15.4 Enemy definitions & minimal AI (bootstrap)
+### 15.4 Enemies for Stage 2
 
-Ship 3 test enemies at first light-up: **Militiaman** (`melee_rusher`), **Wolf**
-(fast rusher, bite), **Castle Guard** (tanky). `melee_rusher` itself is the
-deliberately-dumb bootstrap behavior used only until [§14.4](#144-behaviors--utility-selector-not-a-bt-framework)'s real behaviors land in
-Stage 7 — if player visible within radius, A* toward and attack when adjacent, else
-idle. Keep it separate from the real behavior set so replacing it later touches only
-one enemy def field (`behavior`).
+**Militiaman**, **Wolf**, and **Revenant**, one per flesh type, with stats from GDD §11.2.
+All use the `rusher` behavior: A* to the player, attack when adjacent. The bleeding
+responses in [§14.4](#144-behaviors--utility-selector-not-a-bt-framework) run first.
+`rusher` is replaced in Stage 7 by changing each enemy's `behavior` field.
 
 ### 15.5 Combat feedback
 
-Floating damage text, hit/miss/blocked flashes, corpse sprites, event log panel
-(last 6 lines, expandable), attack preview tooltip with the full hit-chance
-breakdown (§15.3) before confirming, death → run-over screen with restart.
+Floating damage text (zone damage and Vitality in different colors and shapes), bleed
+drops, a Dying counter over downed enemies, a six-line event log, and an attack preview
+with the hit-chance breakdown and the predicted quality of wanted parts in that zone.
 
 ---
 
 ## 16. Body Schema & Derived Stats
 
-*(Formalizes Stage 3 of the roadmap, [§22](#22-stage-3--body-schema--flesh-simulation); this is the mechanical heart of the game
-— GDD §4–§5. Budget generously when implementing.)*
+*(Implements GDD §4–§5. Prototype subset in Stage 3, the rest in Stage 5.)*
 
 ### 16.1 Content & body model
 
-`data/flesh_types.json`: id, rejection rate/day, regen mult, weight mult,
-conspicuousness per part, idle-audio tag, trait hooks (`rage_instinct`,
-`cold_sluggish`, `no_regen`, `unstable`…).
+`data/flesh_types.json`: id, rejection rate per day, `bleeds`, `regenerates`,
+Conspicuousness per external part, traits (`rage_instinct`, `no_regen`…).
 
-`data/parts.json` (~90 entries): id, fleshType, slot, statBlock (str/resil/regen
-contributions per GDD §4), grantedActions (bite, maul, force_lash…), tier, weight.
+`data/parts.json`: id, flesh type, slot kind, HP, weight, stat modifiers, granted
+actions. About 20 entries in the prototype, about 45 in 1.0.
 
 ```cpp
 // sim/body.h
-enum class BodySlot { Head, Neck, ShoulderL, ShoulderR, /* ... */ BrainStem, VocalTract }; // 16 external + 15 internal
-inline constexpr size_t kSlotCount = /* 31 */;
+enum class BodySlot : uint8_t {
+    Head, Torso, ArmL, ArmR, HandL, HandR, LegL, LegR,                 // 8 external
+    Heart, Lungs, Liver, Kidneys, Spleen, Spine, Eyes, Ears,           // 8 internal
+    Count
+};
+inline constexpr size_t kSlotCount = static_cast<size_t>(BodySlot::Count);   // 16
 
 struct PartInstance {
     PartDefId def;
-    float hp, hpMax;
-    float condition;    // 0..1, degrades from damage/necrosis
-    float rejection;    // 0..100, non-native parts only; see §16.3
-    bool  scarred;
-    bool  native;        // native parts never accrue rejection
+    int   hp = 0, hpMax = 0;
+    float condition = 100.0f;   // 0..100
+    float rejection = 0.0f;     // 0..100, stays 0 for native parts
+    bool  native = true;
 };
-
-struct Body { std::array<PartInstance, kSlotCount> slots; };
+struct Body {
+    std::array<std::optional<PartInstance>, kSlotCount> slots;   // nullopt = scarred stump
+};
 ```
 
-Player entity swaps `ZonedHealth` (§15.1) for `Body`; zone-hit mapping (head zone →
-Head/Eyes/Ears roll, etc.) with an organ-hit table when torso armor is bypassed.
+The enum has all 16 slots from the start. `rules.json` lists which are active; the
+prototype enables Head, Torso, arms, legs, Heart, and Spleen. Inactive slots hold a
+native part and are hidden in the UI, so enabling them later doesn't break saves.
 
 ### 16.2 `DerivedStats` and its breakdown
 
-`DeriveStats(const Body&, const ResearchState&) -> DerivedStats` is *the* test
-target for this stage: table-driven doctests covering baseline human, wolf-arm
-build, degraded parts, destroyed parts. Every field carries its contribution
-breakdown so the Body Screen (§16.6) can show *why* a number is what it is —
-this is Pillar P5 applied to stats, not just to combat odds.
+`DeriveStats(const Body&, const ResearchState&) -> DerivedStats` is *the* test target of
+Stage 3. Stat = human baseline + Σ (part modifier × band). Nothing multiplies anything
+else, so the breakdown is a list the UI can print as-is.
 
 ```cpp
 // sim/body.h
-struct StatContribution { std::string source; float amount; };   // e.g. {"wolf_arm_l", +2.0}
-struct StatBreakdown     { float total; std::vector<StatContribution> contributions; };
+enum class Band { Sound, Worn, Impaired, Necrotic };
+
+constexpr Band BandOf(float condition, float rejection) {
+    const Band byCondition = condition >= 60.0f   ? Band::Sound
+                             : condition >= 30.0f ? Band::Worn
+                             : condition >= 10.0f ? Band::Impaired
+                                                  : Band::Necrotic;
+    if (rejection >= 100.0f) return Band::Necrotic;
+    if (rejection >= 50.0f && byCondition < Band::Impaired) return Band::Impaired;
+    return byCondition;
+}
+constexpr float BandFactor(Band b) {
+    return b == Band::Sound ? 1.0f : b == Band::Worn ? 0.75f : b == Band::Impaired ? 0.5f : 0.0f;
+}
+
+struct StatContribution { std::string source; float amount; };   // {"wolf arm (left)", +2.0}
+struct StatBreakdown    { float total; std::vector<StatContribution> contributions; };
 
 struct DerivedStats {
-    StatBreakdown strength, resilience, regen, accuracy, evasion,
-                  carryCapacity, noisePerStep, conspicuousness;
-    float apMax;
-    int   fovRadius;
+    StatBreakdown vitality, apPerTurn, carry, moveCost, melee, accuracy, vision,
+                  hearing, noise, conspicuousness, regen;
     std::vector<ActionDefId> grantedActions;   // §11.3
 };
-
-DerivedStats DeriveStats(const Body& body, const ResearchState& research);
 ```
 
-Cached on a component, invalidated by a `BodyDirty` tag (§11.2); recomputation is
-the single choke point through which grafts, damage, serums, and equipment all
-provably propagate to every downstream system.
+Penalties are contributions too: a slot below Sound adds a negative line for the
+function it lost, and fever adds one line per stat (−5% of baseline per feverish part,
+−25% at most). `apPerTurn` and `moveCost` are rounded to quarter points once, at the end.
+
+Cached on a component and invalidated by `BodyDirty` (§11.2).
 
 ### 16.3 Time-based part processes
 
-`sim/calendar.h/.cpp` (introduced early here, fully used from Stage 5):
-`AdvanceDays(World&, float days)` fires daily ticks.
-
-```cpp
-// sim/body.cpp — daily tick per part
-void TickPartRejection(PartInstance& part, const FleshTypeDef& flesh,
-                        float spleenModifier, float days) {
-    if (part.native) return;
-    part.rejection = std::min(100.0f,
-        part.rejection + flesh.rejectionRatePerDay * spleenModifier * days);
-    ApplyRejectionThresholdEffects(part);   // fires at 25/50/75/100 per GDD §5.4
-}
-
-void TickPartNecrosis(PartInstance& part, const FleshTypeDef& flesh, float days) {
-    if (part.rejection < 100.0f) return;
-    part.hp = std::max(0.0f, part.hp - flesh.necrosisDamagePerDay * days);
-}
-
-void TickPartRegen(PartInstance& part, const DerivedStats& stats, float days) {
-    part.hp = std::min(part.hpMax,
-        part.hp + stats.regen.total * part.condition * days);
-}
-```
-
-Daily tick per part: rejection accrual (flesh type rate × spleen modifier),
-rejection threshold effects (25/50/75/100 per GDD §5.4), necrosis damage, natural
-regen (regen stat × condition). Doctests: rejection timeline for a wolf arm with/
-without spleen quality; necrotic cascade.
-
-### 16.4 Grafting logic (sim only; UI in Stage 5)
+`sim/calendar.h`: `AdvanceHalfDays(World&, int halfDays)` runs one tick at a time, in
+this order: rejection → its effects → spoilage of stored parts → healing → job completion.
 
 ```cpp
 // sim/body.h
-struct GraftPlan { int days; float failPct; std::vector<Requirement> requirements; };
-
-GraftPlan PlanGraft(const Body& body, BodySlot slot, PartDefId part,
-                     int atelierTier, const TechniqueSet& techniques);
-std::vector<SimEvent> ExecuteGraft(World&, const GraftPlan&, Rng& rngCombat);
-// Removal, toughening, purging as sibling operations with the same
-// Plan/Execute shape — one pattern for every atelier operation.
+inline void TickRejection(PartInstance& p, float ratePerDay, float rateModifier) {
+    if (p.native) return;
+    p.rejection = std::min(100.0f, p.rejection + ratePerDay * rateModifier * 0.5f);
+    if (p.rejection >= 75.0f) p.condition = std::max(0.0f, p.condition - 5.0f);   // 10 per day
+}
 ```
 
-Doctests: plan numbers match the GDD table; failure applies exactly the documented
-penalties (§5.3 in the GDD).
+`rateModifier` starts at 1.0 and adds the Spleen's and any resonance's modifier. Parts
+heal their regen rate per day at the lair, Vitality 10 per day; parts whose flesh type
+has `no_regen` heal only by stitching (materials, Rest Chamber).
+
+### 16.4 Grafting
+
+```cpp
+// sim/body.h
+struct GraftPlan { int halfDays; int failPct; std::vector<Requirement> missing; };
+
+GraftPlan PlanGraft(const World&, BodySlot slot, StoredPartId part);     // pure; the UI shows it
+std::vector<SimEvent> ExecuteGraft(World&, BodySlot slot, StoredPartId part);
+```
+
+- Requires one Binding Ichor. A new graft starts at 0 rejection.
+- The part's stored quality becomes its condition, −15 if the slot was a stump.
+- Failure: the new part is destroyed, the slot becomes a stump, and an infection starts on the Torso.
+- Removal, purging, and toughening use the same Plan/Execute shape.
+
+Surgery rolls use `rngCombat` and happen at confirm time, so reloading the save can't
+change a result.
 
 ### 16.5 Resonances
 
-`data/resonances.json`: required (slot, fleshType) sets → effect hooks.
-`EvaluateResonances(const Body&) -> active set`, feeding `DeriveStats` and granting
-actions. Discovery flag stored in meta-progress (Stage 8; local struct until then).
+`data/resonances.json`: required (slot, flesh type) sets → modifiers and granted
+actions. `ActiveResonances(const Body&)` feeds `DeriveStats`. The prototype has Pack Gait.
+Discovery is stored in `profile.json` from Stage 8, in the run save until then.
 
-### 16.6 Granted combat actions & the Body Screen UI
+### 16.6 The Body Screen
 
-Bridge parts → available actions: attack menu is built from equipped weapon +
-`grantedActions` of functional parts (bite needs Head jaw part functional, etc.).
-Implement `Bite` and `Maul` first as proof; the rest arrive with content in Stage 9.
+`ui/body_screen.h/.cpp`: anatomy layout, a cell per active slot with condition, HP, and
+rejection, a detail panel, and derived stats with their breakdowns. Build it plainly in
+Stage 3. It gets original art before a store page goes up (GDD §15).
 
-`ui/body_screen.h/.cpp`: anatomy diagram (two columns: external silhouette grid +
-internal organ list), per-slot cell shows condition/rejection color coding; click →
-part detail panel (stats, contributions from §16.2's breakdown, active traits);
-derived stats sidebar with expandable breakdowns. A debug-key dev command grafts
-any part instantly — needed for playtesting long before the Lair exists.
+A debug key grafts any part instantly.
+
+### 16.7 Broken and Threadbare
+
+`sim/raid.h`: `ResolveBroken(World&)` implements GDD §14.2–14.3 in one place.
+
+1. If `run.threadbareHalfDays > 0`, or permadeath is on → the run ends.
+2. Drop everything carried and equipped.
+3. Remove the external limb with the lowest `hp / hpMax` (ties: slot order). Never the Head or Torso.
+4. If no working arm or no working leg remains, fill one stump with a common human part at 40% condition.
+5. Advance 4 half-days (with normal lair recovery), then set `threadbareHalfDays = 6`.
+
+The counter drops with every half-day spent at the lair, not while traveling or raiding.
+Starting a raid with it above 0 needs `StartRaidAction{.acceptThreadbare = true}`, so the
+confirmation can't be skipped by any UI path.
 
 ---
 
-## 17. Items, Inventory & Harvesting
+## 17. Items, Harvesting & Extraction
 
-*(Formalizes Stage 4 of the roadmap, [§23](#23-stage-4--items-inventory--harvesting) — the loot half of the loop.)*
+*(Harvest in Stage 2, spoilage in Stage 3, everything else in Stage 5.)*
 
-### 17.1 Item model & content
+### 17.1 Items (Stage 5)
 
-`data/items.json`: weapons (class, damage packets, AP cost, reach, ammo, flesh
-requirements), armor (zone coverage, durability, resist table, fit type), tools
-(surgical kit tier, lockpicks, rope, lantern, cloak…), materials, reagents.
+`data/weapons.json` exists from Stage 2 with three weapons. Stage 5 adds
+`data/items.json` for armor, tools, materials, and quality tiers.
 
 ```cpp
-struct Item     { ItemDefId defId; float durability; float quality; int stack; };
-struct Inventory{ std::vector<Item> items; };
-struct Equipped { entt::entity weaponMain, weaponOff; std::array<entt::entity,4> armorByZone; std::array<entt::entity,4> quickSlots; };
+struct Item     { ItemDefId defId; int durability; int stack; };
+struct Equipped { std::optional<Item> main, off; std::array<std::optional<Item>, 4> armor, quick; };
 ```
 
-### 17.2 Weight & encumbrance
+Equip rules read the body: two-handed weapons need both arms working and neither
+predator; standard armor doesn't fit predator parts.
 
-Carry capacity from `DerivedStats::carryCapacity` (§16.2); encumbrance bands
-(normal/strained/overloaded) applying move-cost and noise modifiers per GDD §9.4.
-Shown persistently in HUD.
-
-### 17.3 Equipment rules
-
-Equip validation against body: two-handed needs both arms functional; grip quality
-gates masterwork; armor on non-human-shaped grafts requires a `custom_fit` item
-variant (crafting in Stage 5) else the slot is unarmorable. Durability loss on hits,
-breakage events.
-
-### 17.4 Flesh as items & harvest quality
+### 17.2 Harvest quality
 
 ```cpp
-struct HarvestedPart { PartDefId partDefId; float condition; float freshness; float weight; };
-// carried in inventory like items but with per-day freshness decay (calendar hook, §16.3)
-// and butchery-quality stamped from the corpse's killDamageType (§15.1).
+// sim/harvest.h
+struct HarvestFactors { float kit; float fineWork; };   // tier 1 kit = 0.85, human hands = 1.0
 
-float HarvestQuality(float donorCondition, float kitTierMult,
-                      float handsFineWork, float butcheryPenalty) {
-    return std::clamp(donorCondition * kitTierMult * handsFineWork * butcheryPenalty,
-                       0.0f, 1.0f);
+// Percent, 0..100. Returns nullopt when the zone is destroyed.
+inline std::optional<float> HarvestQuality(const Zone& z, bool organ, HarvestFactors f) {
+    if (z.hp <= 0) return std::nullopt;
+    float cause = 1.0f;
+    if (z.burned) cause = 0.3f;
+    else if (organ && z.bluntTaken * 2 > z.totalTaken) cause = 0.7f;
+    const float remaining = static_cast<float>(z.hp) / static_cast<float>(z.hpMax);
+    return (40.0f + 60.0f * remaining) * f.kit * f.fineWork * cause;
 }
-// butcheryPenalty comes from killDamageType: burn/blunt kills penalize per GDD §5.2;
-// clean slash/pierce kills do not.
 ```
 
-### 17.5 Harvest actions
+The attack preview calls this on a copy of the zone after the predicted hit, so preview
+and result can't disagree.
 
-- `HarvestExternalAction` (3 AP, adjacent corpse, kit required): pick part from
-  corpse manifest; quality per §17.4.
-- `HarvestOrganAction` (5 AP): requires target in `Dying` state (incapacitated
-  actors enter `Dying` for N turns before `Dead`) or ≤2 turns dead for hardy organs.
-  This forces the risk-play of live extraction mid-combat.
-- "Quick harvest" (1 AP, −40% quality) behind a config flag — GDD risk §18.2,
-  decide by playtest.
-- Corpse UI: manifest list with predicted quality per part, wanted-part flagging
-  (feeds the Stage 7 harvest overlay, §14.3).
+### 17.3 Harvest actions
 
-### 17.6 Ground items, containers, extraction
+- `HarvestAction { target, manifestIndex }`: 3 AP external (Dying or Dead), 5 AP organ (Dying; Liver and Kidneys also shortly after death).
+- Progress is stored on the target: `HarvestProgress { manifestIndex, apSpent }`. An action spends what AP is available and finishes when the total is reached. Moving out of adjacency or choosing another part clears it.
+- `TakeBloodAction` (1 AP): one vial per Dying enemy that bleeds.
+- `FinishAction` (2 AP): Dying → Dead.
+- Quick harvest (1 AP, −40% quality) sits behind a flag in `rules.json` for the playtest.
 
-Drop/pickup, loot containers (chests, shelves — content from loot tables, rolled at
-generation time per §7.6), and the extraction rule: standing on the entry zone
-(§7.7) + confirm ⇒ raid ends, inventory becomes the haul.
+### 17.4 Spoilage
+
+`StoredPart { def, condition, halfDaysOld, coldHalfDays }`. External parts are safe for 4
+half-days, then lose 5 condition per half-day. Organs are safe for 2, then lose 12.5.
+Cold storage slows aging by its tier factor.
+
+### 17.5 Weight
+
+Carry capacity comes from `DerivedStats::carry`. Strained adds 0.25 AP per move,
+overloaded 0.75 AP and no sprint. The current band is always on the HUD.
+
+### 17.6 Haul and extraction
+
+Standing on the entry zone + confirm ends the raid. Carried parts and items move to lair
+storage. Containers and loot tables arrive with generation in Stage 6.
 
 ---
 
@@ -1476,16 +1555,21 @@ generation time per §7.6), and the extraction rule: standing on the entry zone
 
 ### 18.1 Test matrix (doctest, headless — runs in CI)
 
-| Suite | Covers |
-|-------|--------|
-| `test_map` | occupancy invariant fuzz (10k random legal moves → full cross-check), blocking queries, door toggling |
-| `test_fov` | shadowcast known-pattern fixtures (pillar, corridor, corner peek), explored/visible flags |
-| `test_path` | corridor, blocked, corner-cut denial, door costs, determinism (same seed/world → identical path), no-alloc after warmup |
-| `test_gen` | 1,000 seeds × archetype: zero connectivity failures, required markers present, doorways never prop-blocked, same seed → identical map hash |
-| `test_ai` | perception truth table (cone/light/distance grid), awareness thresholds, flank slot spread, coward reaches edge, stable-order regression |
-| `test_turns` | AP accounting, bump semantics table, interruption triggers |
-| `test_body` | `DeriveStats` table (baseline/wolf-arm/degraded/destroyed), rejection timeline, grafting outcomes (added in Stage 3, §22) |
-| `test_combat` | hit-chance formula table, zone destruction side effects, damage resolution pipeline (added in Stage 2, §21) |
+| Suite | Covers | From |
+|-------|--------|------|
+| `test_rng` | same seed → same sequence; range bounds | Stage 1 |
+| `test_map` | occupancy fuzz (10k random legal moves → full cross-check), blocking queries | Stage 1 |
+| `test_path` | corridor, blocked, corner-cut denial, same world → identical path | Stage 1 |
+| `test_turns` | AP accounting in quarter points, bump table, phase order, Dying timer | Stage 1–2 |
+| `test_save` | save → load → identical world hash, then identical results for the same next 100 actions | Stage 1, extended every stage |
+| `test_combat` | hit-chance table, `ResolveHit` per damage type, bleed never damages a zone, guard | Stage 2 |
+| `test_balance` | reproduces the GDD §7.4 kill table (Monte Carlo, ±3 points) and the §5.4 Ichor table | Stage 2–3 |
+| `test_body` | `DeriveStats` table, bands, rejection timeline, graft outcomes, Broken and Threadbare | Stage 3 |
+| `test_fov`, `test_gen` | shadowcast fixtures; 1,000 seeds per archetype with zero connectivity failures | Stage 6 |
+| `test_ai` | perception truth table, awareness thresholds, flank slots, coward reaches the edge | Stage 7 |
+
+When a balance value changes on purpose, update the GDD table and `test_balance` in the
+same commit.
 
 ### 18.2 Performance budgets (assert-in-CI where possible)
 
@@ -1497,448 +1581,269 @@ generation time per §7.6), and the extraction rule: standing on the entry zone
 | Full enemy faction phase, 40 actors | 5 ms | < 1 ms |
 | Render frame, 1080p, full visible scene | 3 ms | — |
 
-Budgets are generous by an order of magnitude on purpose: if any is exceeded, the
-cause is a *bug* (runaway loop, accidental O(n²)), not a scaling wall — and the CI
-assert catches it the week it happens, not in beta.
+Budgets are generous on purpose: exceeding one means a *bug*, not a scaling wall.
 
 ### 18.3 Debug tooling (build alongside, not after)
 
-- `F1` overlay: tile grid, occupancy entities, blockers, light levels.
-- `F2`: AI overlay — vision cones, hearing radii, awareness meters, current path,
-  blackboard target lines.
-- `F3`: generation overlay — room rects, sockets, corridor spines, seed + regenerate
-  button (dev builds regenerate the current floor in place).
-- Sim log: every `Apply` appends `(turn, actor, action, apBefore/After, events)` to
-  a ring buffer, dumpable on crash — the replay/bug-report backbone.
+- `F1`: tile grid, occupancy, blockers. `F2`: AI paths and, from Stage 7, senses. `F3`: generation overlay (Stage 6).
+- Debug keys: graft any part, advance half a day, set Vitality, spawn an enemy.
+- Sim log: every `Apply` appends `(turn, actor, action, AP before/after, events)` to a ring buffer, dumped on crash and exportable by testers in Stage 4.
 
 ---
 
 # Part III — Staged Implementation Roadmap
 
-**Sequencing rules** (apply throughout):
-- Never start Stage N+1 with Stage N's acceptance criteria unmet — the acceptance
-  demos are the schedule's honesty mechanism.
-- Tuning pauses are *scheduled* at Milestones A and B; the GDD's open questions
-  (§18) each name the stage where they get answered by play, not by argument.
-- Content authoring (room templates, enemy defs) can run in parallel with code from
-  Stage 6 onward — the JSON pipelines exist precisely so this parallelizes.
-- Each stage below references the Part II sections that define *how* its systems
-  work; this roadmap only sequences *when* they get built and states acceptance.
+**Sequencing rules:**
+- Never start a stage with the previous stage's acceptance criteria unmet.
+- Stages 1–4 are the prototype. Stages 5–10 are a plan for 1.0 that begins only if Stage 4 passes.
+- Write down how long each prototype stage took. That is the only honest basis for estimating Stages 5–10.
+
+| GDD §17.1 step | Stage here |
+|----------------|------------|
+| 1. Turns | 1 |
+| 2. Combat and harvest | 2 |
+| 3. Closed loop | 3 |
+| 4. Test | 4 |
+| 5. Only if it passes | 5–10 |
 
 ---
 
 ## 19. Stage 0 — Engine Foundations
 
-**Goal:** the engine layer can render sprites and text, read mapped input, and manage
-a camera — everything the first playable grid needs. No game rules yet.
+**Status: mostly done.** Input, text, atlas loading, animation, camera, and PCG32 work.
+Finish 19.1 and 19.6 as the first part of Stage 1.
 
-### Steps
+**19.1 — Build hygiene (open)**
+- Add the `tests/` target with doctest (`fleshgolem_USE_SYSTEM_DOCTEST`, same pattern as the other deps) and wire `ctest`. Move `RngSelfTest()` into it.
+- `-Wall -Wextra -Wpedantic` is passed to every compiler. Use `/W4` for MSVC so the Windows build works.
+- Add GitHub Actions: Linux and Windows, build and test.
 
-**19.0 — Scaffold hardening (fix what the generated scaffold got wrong)**
-- `Resources` (`resources.h`): copy ctor/assignment are `= default` while the class
-  owns raw `SDL_Texture*` and frees them in the destructor — any copy double-frees.
-  Delete copy *and* move ops; the cache is passed by reference only.
-- `Application::Run` (`application.cpp`): renderer is created without vsync, so the
-  frame loop spins uncapped (100% of a core, GPU at max). Call
-  `SDL_SetRenderVSync(renderer, 1)` after creation; keep the `maxDeltaSeconds` clamp.
-- Deliberately **kept as-is**: manual SDL teardown in `Run`'s error paths (RAII
-  wrappers would add three headers to save four lines), `SDL_RenderDebugText` for
-  debug overlays, and the current file layout — it already matches the target tree.
+**19.2 — RNG (done)** — `engine/rng.h`.
 
-**19.1 — Build hygiene**
-- Add `tests/` target with doctest (FetchContent, `fleshgolem_USE_SYSTEM_DOCTEST` option matching the existing pattern). Wire `ctest`.
-- Add `nlohmann_json` dependency the same way.
-- Add `-Wall -Wextra -Wpedantic` to the game target (not to fetched deps).
-- Files: `CMakeLists.txt`, `tests/CMakeLists.txt`, `tests/test_smoke.cpp`.
+**19.3 — Input mapping (done)** — logical actions in `engine/input.h`. Loading bindings from `data/bindings.json` waits for Stage 5.
 
-**19.2 — RNG**
-- `engine/rng.h`: PCG32 struct (seed, next_u32, range(int lo, int hi), chance(float p), pick(span)) — full code in [§2.3](#23-determinism-rules-bind-everything-below). Doctest: same seed ⇒ same sequence.
+**19.4 — Text rendering (done)** — cache only if a profile says so.
 
-**19.3 — Input mapping**
-- `engine/input.h/.cpp`: consumes `SDL_Event`s, exposes logical actions
-  (`MoveN/NE/E/…`, `Confirm`, `Cancel`, `EndTurn`, `ToggleBodyScreen`, `Quick1..4`, mouse pos/click/wheel).
-- Edge detection (`Pressed` vs `Held`), rebind table loaded from `data/bindings.json` (defaults hardcoded; see the full binding table in [§12.2](#122-bindings-defaults)).
-- `Application::Run` forwards events to game as today; `Game` owns an `Input` instance it feeds events into, then reads once per frame.
+**19.5 — Sprite atlas & draw helpers (done)** — `Atlas::Load` reads a sheet and its JSON manifest. Add `FillRect`/`StrokeRect`/`Line` when the first HUD needs them.
 
-**19.4 — Text rendering**
-- `engine/text.h/.cpp`: init/quit `TTF`, load font(s) from `assets/fonts/`, draw string at (x, y, color, size-class {small, body, heading}). Cache per (font,size) via `TTF_Text` objects or a glyph atlas texture — measure first, optimize only if slow.
-- Replace nothing yet; `SDL_RenderDebugText` stays available for debug overlays.
-
-**19.5 — Sprite atlas & draw helpers**
-- `engine/atlas.h/.cpp`: load a sheet PNG + JSON manifest (`{"wolf_idle": {"x":0,"y":0,"w":16,"h":16}}`), lookup by name → `SDL_FRect` source. `Atlas::MakePlaceholder` (procedural flat-color tiles) already exists; this step adds the real PNG+manifest loader alongside it.
-- `engine/draw.h/.cpp`: promote corebreach's anonymous helpers (FillRect/StrokeRect/Line/Text) into the engine, add `Sprite(renderer, atlas, name, dst, tint)`.
-- Placeholder art: `assets/sprites/dawnlike/` is already imported and grid-sliced into per-sheet manifests (`tools/assets/generate_atlas_manifests.py`) — see `assets/sprites/dawnlike/SOURCE.md`. Wiring it in means writing the loader above and mapping game sprite names to DawnLike's positional `<Sheet>_<row>_<col>` names (or a curated semantic manifest layered on top).
-
-**19.6 — Camera**
-- `engine/camera.h/.cpp`: `worldToScreen`/`screenToWorld` (tile size constant), pan (edge/keys/middle-drag), zoom steps ×1/×2/×3, clamp to map bounds, smooth follow target.
-
-**Acceptance:** demo scene (temporary code in `Game`) renders a 40×40 checkerboard of
-atlas sprites with text labels, camera pans/zooms, input actions log to console.
-Tests green.
+**19.6 — Camera (one bug open)**
+- `Game::Update` centers the camera on the player every frame, which cancels middle-drag panning. Follow only when the player moves; let panning hold until then.
+- Clamping to map bounds arrives with the real `Map`.
 
 ---
 
 ## 20. Stage 1 — Grid World & Turn Loop
 
-**Goal:** a controllable player entity on a real tilemap with FOV, pathfinding, and a
-working turn structure. Still no combat.
-**Core systems used:** [§5 Scene Representation](#5-scene-representation), [§9 Field of View](#9-field-of-view), [§10 Grid Movement & Pathfinding](#10-grid-movement--pathfinding).
+**Goal:** a controllable player and one enemy on a real tilemap, with a turn structure
+and working save/load. No combat.
+**Core systems used:** [§5](#5-scene-representation), [§10](#10-grid-movement--pathfinding), [§12](#12-player-control).
 
 ### Steps
 
 **20.1 — Map**
-- `sim/map.h/.cpp`: `Map` per [§5.2](#52-the-map-struct) (`Tile` struct + occupancy arrays).
-- Terrain defs data-driven (`data/terrain.json`): move cost, sprite, noise material.
-- Hardcode one authored test map (ASCII in a `.txt`, loader parses it) — this map is the test fixture for stages 1–4.
-- Implement the occupancy invariant functions (`PlaceActor`/`RemoveActor`, [§5.3](#53-occupancy-index-maintenance--the-one-invariant-that-must-never-break)) and blocking queries ([§5.4](#54-composite-blocking-queries)) now — everything downstream depends on them.
+- `sim/map.h/.cpp` per [§5.2](#52-the-map-struct), with the occupancy functions ([§5.3](#53-occupancy-index-maintenance--the-one-invariant-that-must-never-break)) and blocking queries ([§5.4](#54-composite-blocking-queries)).
+- One authored map in `data/maps/prototype.txt`, about 30×30, with an entry zone. This replaces `kFixtureMap` in `game.cpp`.
 
 **20.2 — World & core components**
-- `sim/world.h`: `World { entt::registry reg; Map map; Rng rngGen, rngCombat, rngAi; TurnState turns; EventLog log; const ContentRegistry* content; }`.
-- Components (in `components.h`): `GridPos {ivec2}`, `Renderable {spriteId, layer}`, `Name`, `PlayerTag`, `BlocksTile`, `Facing`.
+- `sim/world.h`: `World { registry, map, rngGen, rngCombat, rngAi, turns, log, content }`.
+- Reconcile `components.h`: `GridPos` moves to the sim; `RenderPos`, `MoveTween`, `MoveCooldown`, and `AnimatedSprite` stay on the render side.
 
-**20.3 — FOV & pathfinding**
-- Symmetric shadowcasting FOV per [§9](#9-field-of-view) (`ComputeFov(map, origin, radius) -> visited set`); store per-actor `Visibility` component for the player, plain radius for NPCs until Stage 7.
-- A* per [§10.2](#102-a) (8-dir, diagonal cost 1.5, respects blocksMove + closed doors). Doctests: corridor path, blocked path, diagonal corner-cut forbidden.
-- Player memory: `Explored` bitset on the map — unexplored is black, explored-not-visible is dimmed.
+**20.3 — Pathfinding**
+- A* per [§10.2](#102-a). No field of view: the prototype map is fully visible.
 
 **20.4 — Actions & the turn machine**
-- `sim/actions.h`: `Action` variant + `ApplyResult` per [§1 principle 3](#1-architecture-principles).
-- `sim/turns.h/.cpp`: phase machine `PlayerPhase → FactionPhase(each) → UpkeepPhase → PlayerPhase`. `Actor { float apMax, ap; int initiative; FactionId faction; }`. Upkeep = per-turn statuses later.
-- `Apply()` is the *only* mutation entry point for gameplay.
+- `Action`, `Legal()`, and `Apply()` per [§1 principle 3](#1-architecture-principles), with AP in quarter points.
+- `PlayerPhase → FactionPhase (each) → PlayerPhase`. `Apply()` is the only way to change the sim.
 
-**20.5 — Raid state & rendering**
-- `game/states/`: introduce `AppState` interface (Enter/Exit/HandleInput/Update/Render) and a state stack owned by `Game`. States now: `RaidState` (the demo), later MainMenu/Lair/WorldMap.
-- `render/raid_renderer.cpp`: layers per [§8](#8-efficient-scene-rendering) — terrain, items, actors, effects, fog. Movement tween (sim teleports; render interpolates over ~100 ms).
-- Click-to-path: LMB on visible tile previews A* path with AP cost per step ([§10.3](#103-path-preview-ui-contract)); confirm executes steps until AP exhausted or interrupted by an event.
+**20.5 — Rendering & input**
+- Move drawing out of `Game` into `render/raid_renderer`. Movement tweens react to `MoveEvent`.
+- Keyboard steps, click-to-path preview, AP pips, End Turn.
 
-**Acceptance:** move around the fixture map with keyboard + click-path, doors open,
-FOV/fog correct, AP pips deplete and reset on End Turn, a dummy NPC with 2 AP wanders
-randomly in its phase. All sim tests pass headless.
+**20.6 — Save/load**
+- `save/save.h`: versioned JSON of the map, entities, RNG streams, and turn state. Components are serialized explicitly, not through an EnTT snapshot, so the format survives refactors.
+- `test_save` is extended by every later stage.
 
----
-
-## 21. Stage 2 — Combat Vertical Slice ★ Milestone A
-
-**Goal:** the first *game*: kill and be killed on the fixture map, with zones, limb
-targeting, and damage types. Enemy bodies here use the simplified 4-zone schema
-(head/torso/arms/legs); the player's full 31-slot body comes in Stage 3.
-**Core systems used:** [§15 Combat & Damage Resolution](#15-combat--damage-resolution), [§13 Enemies](#13-enemies).
-
-### Steps
-
-**21.1 — Health & zones**
-- Components: `ZonedHealth` per [§15.1](#151-health--zones). Death when torso or head reaches 0 (beasts: torso only).
-- `Corpse` component created on death, carrying the dead entity's parts manifest reference and a `killDamageType` (for butchery-quality later, [§17.4](#174-flesh-as-items--harvest-quality)).
-
-**21.2 — Damage model**
-- `sim/combat.h/.cpp`: `DamagePacket` + `ResolveDamage` per [§15.2](#152-damage-model); events emitted (`HitEvent`, `ZoneDestroyedEvent`, `DeathEvent`).
-- Damage types enum per GDD §7.4 (Slash…Toxin). Resist tables data-driven per enemy def.
-
-**21.3 — Attacks & hit chance**
-- `MeleeAttackAction { target; optional<ZoneId> zone; }`. Hit chance formula and `HitChanceBreakdown` struct: full code in [§15.3](#153-attacks--hit-chance).
-- `AimAction` (+15%, one stack), `GuardAction` (50% reduction flag), `TargetZoneAction` (+1 AP surcharge), zone penalties: head −40, arms −25, legs −20, torso 0.
-- Doctests: hit-chance formula table, zone destruction side effects (arm→drop weapon flag, leg→movement crippled flag).
-
-**21.4 — Enemy definitions & spawning (minimal)**
-- `data/enemies.json`: schema per [§13.2](#132-definitions-dataenemiesjson) — id, name, sprite, faction, ap, zones (hp/armor/resists), melee profile (damage, type, accuracy), simple behavior tag (`melee_rusher` for now), parts manifest (ids only — inert until Stage 4).
-- `sim/gen/spawner.cpp` (minimal): spawn enemy by id at tile.
-- Ship 3 test enemies: Militiaman (rusher), Wolf (fast rusher, bite), Castle Guard (tanky).
-
-**21.5 — Minimal combat AI**
-- `melee_rusher` per [§15.4](#154-enemy-definitions--minimal-ai-bootstrap): if player visible within radius → A* toward, attack when adjacent; else idle. (Real AI in Stage 7, [§14](#14-enemy-ai) — keep this deliberately dumb and separate.)
-
-**21.6 — Combat feedback**
-- Floating damage text, hit/miss/blocked flashes, corpse sprites, event log panel (last 6 lines, expandable), attack preview tooltip with the full hit-chance breakdown before confirming ([§15.3](#153-attacks--hit-chance), [§12.5](#125-targeting-context)), death → run-over screen with restart.
-
-**Acceptance (Milestone A):** a stranger can play "enter room, fight 3 enemy types,
-target limbs, die or clear it" for 10 minutes and correctly explain why each attack
-hit or missed. This build decides whether combat *feels* right — stop and tune here
-before proceeding.
+**Acceptance:** move by keyboard and mouse, AP runs out and resets, one enemy paths
+toward you in its phase, saving mid-turn and reloading continues identically. Tests pass
+on Linux and Windows.
 
 ---
 
-## 22. Stage 3 — Body Schema & Flesh Simulation
+## 21. Stage 2 — Combat & Harvest ★ Milestone A
 
-**Goal:** the player's real body: 16 external + 15 internal slots, parts with
-condition/rejection, derived stats, resonances. Sim + tests first, then the Body
-Screen UI. This stage is the heart of the game — budget generously.
-**Core systems used:** [§16 Body Schema & Derived Stats](#16-body-schema--derived-stats) (read this whole section before starting).
+**Goal:** fighting three enemies where *how* you kill decides what you can take.
+**Core systems used:** [§15](#15-combat--damage-resolution), [§17.2](#172-harvest-quality)–[§17.3](#173-harvest-actions), [§14.4](#144-behaviors--utility-selector-not-a-bt-framework) bleeding responses.
 
 ### Steps
 
-**22.1 — Content: flesh types & parts**
-- `data/flesh_types.json` and `data/parts.json` (~90 entries) per [§16.1](#161-content--body-model).
-- Loader + registry with validation pass (unknown ids, slot mismatches → hard startup error listing all problems).
+**21.1 — Content loading** — typed registries ([§1 principle 5](#1-architecture-principles)) for enemies, weapons, parts, and `rules.json`, with a validation pass that lists every problem.
 
-**22.2 — Body model**
-- `sim/body.h/.cpp`: `Body`/`PartInstance` per [§16.1](#161-content--body-model).
-- `DeriveStats(const Body&, const ResearchState&) -> DerivedStats` per [§16.2](#162-derivedstats-and-its-breakdown) — every formula from GDD §4.4, each returning a breakdown vector (`{source, contribution}`) for tooltips. This function is *the* test target: table-driven doctests covering baseline human, wolf-arm build, degraded parts, destroyed parts.
-- Player entity swaps `ZonedHealth` for `Body`; zone-hit mapping (head zone → Head/Eyes/Ears roll, etc.) with organ-hit table when torso armor is bypassed.
+**21.2 — Zones, Vitality, bleeding, Dying** — per [§15.1](#151-zones-vitality-and-life-state)–[§15.2](#152-damage-model). The player uses a temporary `Body` of native human parts.
 
-**22.3 — Time-based part processes**
-- `sim/calendar.h/.cpp` (introduced early, fully used in Stage 5): `AdvanceDays(World&, float days)` fires daily ticks.
-- Daily tick per part: rejection accrual, threshold effects, necrosis damage, natural regen — full formulas and code in [§16.3](#163-time-based-part-processes).
-- Doctests: rejection timeline for a wolf arm with/without spleen quality; necrotic cascade.
+**21.3 — Attacks** — hit chance, zone targeting, Aim, Guard, Bandage per [§15.3](#153-attacks--hit-chance). Spear, falchion, club. Grapple waits for Stage 5.
 
-**22.4 — Grafting logic (sim only; UI in Stage 5)**
-- `sim/body.cpp`: `PlanGraft`/`ExecuteGraft` per [§16.4](#164-grafting-logic-sim-only-ui-in-stage-5). Removal, toughening, purging as sibling operations.
-- Doctests: plan numbers match the GDD table; failure applies exactly the documented penalties.
+**21.4 — Enemies** — Militiaman, Wolf, Revenant, with `rusher` and their bleeding responses.
 
-**22.5 — Resonances**
-- `data/resonances.json`: required (slot, fleshType) sets → effect hooks. `EvaluateResonances(Body) -> active set` per [§16.5](#165-resonances), feeding DeriveStats and granting actions. Discovery flag stored in meta-progress (Stage 8; local struct until then).
+**21.5 — Harvest** — external, organ, and blood; quality; progress across turns.
 
-**22.6 — Granted combat actions**
-- Bridge parts → available actions per [§16.6](#166-granted-combat-actions--the-body-screen-ui): attack menu is built from equipped weapon + `grantedActions` of functional parts (bite needs Head jaw part functional, etc.). Implement Bite and Maul now as proof; the rest with content in Stage 9.
+**21.6 — Extraction** — leave by the entry zone; show a haul summary.
 
-**22.7 — Body Screen UI**
-- `ui/body_screen.h/.cpp` per [§16.6](#166-granted-combat-actions--the-body-screen-ui): anatomy diagram (two columns: external silhouette grid + internal organ list), per-slot cell shows condition/rejection color coding; click → part detail panel (stats, contributions, active traits); derived stats sidebar with expandable breakdowns.
-- Dev command (debug key): graft any part instantly — needed for playtesting long before the Lair exists.
+**21.7 — Feedback** — [§15.5](#155-combat-feedback), including predicted harvest quality.
 
-**Acceptance:** via debug grafting, assemble the wolf-arm predator build; observe
-changed AP/damage/carry in the Body Screen with correct breakdowns; watch rejection
-climb over debug-advanced days and hit each documented threshold. Sim test suite
-covers DeriveStats, rejection, grafting outcomes.
+**21.8 — Balance test** — `test_balance` reproduces the GDD §7.4 table.
+
+**Acceptance (Milestone A):** a player can explain why an attack hit or missed, take one
+organ while another enemy is still fighting, and see a careful kill give a better part
+than a rushed one. **Check here:** does hitting once and retreating win every fight? If
+so, fix it before Stage 3 (GDD §18, risk 3).
 
 ---
 
-## 23. Stage 4 — Items, Inventory & Harvesting
+## 22. Stage 3 — The Closed Loop ★ Milestone B
 
-**Goal:** the loot half of the loop: items with weight/durability, equipment
-interacting with the body, and the signature field-harvest mechanic.
-**Core systems used:** [§17 Items, Inventory & Harvesting](#17-items-inventory--harvesting).
+**Goal:** raid → harvest → graft → raid again as a different creature.
+**Core systems used:** [§16](#16-body-schema--derived-stats), [§17.4](#174-spoilage)–[§17.5](#175-weight).
 
 ### Steps
 
-**23.1 — Item model & content**
-- `data/items.json` and components (`Item`, `Inventory`, `Equipped`) per [§17.1](#171-item-model--content).
+**22.1 — Body** — 8 active slots, about 20 parts, `DeriveStats` with breakdowns, player hits landing on parts.
 
-**23.2 — Weight & encumbrance**
-- Carry capacity from DerivedStats ([§16.2](#162-derivedstats-and-its-breakdown)); encumbrance bands (normal/strained/overloaded) applying move-cost and noise modifiers per GDD §9.4. Shown persistently in HUD.
+**22.2 — Granted actions** — Bite and Claw, plus the predator, undead, and conditioned modifiers from GDD §5.1. Pack Gait.
 
-**23.3 — Equipment rules**
-- Equip validation against body per [§17.3](#173-equipment-rules): two-handed needs both arms functional; grip quality gates masterwork; armor on non-human-shaped grafts requires `custom_fit` item variant (crafting in Stage 5) else slot unarmorable. Durability loss on hits, breakage events.
+**22.3 — Calendar** — half-day ticks: rejection, spoilage, healing.
 
-**23.4 — Flesh as items**
-- `HarvestedPart` and `HarvestQuality()` per [§17.4](#174-flesh-as-items--harvest-quality) — carried in inventory like items but with per-day freshness decay (calendar hook) and butchery-quality stamped from `killDamageType` (burn/blunt penalties per GDD §5.2).
+**22.4 — Menu lair** — a list of actions, each showing its time and consequences before confirming: graft (with the exact failure chance), brew Ichor or Iron Salt, rest, start a raid.
 
-**23.5 — Harvest actions**
-- `HarvestExternalAction` (3 AP, adjacent corpse, kit required) and `HarvestOrganAction` (5 AP) per [§17.5](#175-harvest-actions): requires target in `Dying` state (new: incapacitated actors enter Dying for N turns before Dead) or ≤2 turns dead for hardy organs. This forces the risk-play in live combat.
-- "Quick harvest" (1 AP, −40% quality) behind a config flag — GDD risk §18.2, decide by playtest.
-- Corpse UI: manifest list with predicted quality per part, wanted-part flagging (feeds the Stage 7 harvest overlay).
+**22.5 — Body Screen** — functional, not pretty.
 
-**23.6 — Ground items, containers, extraction**
-- Drop/pickup, loot containers (chests, shelves — content from loot tables), and the extraction rule per [§17.6](#176-ground-items-containers-extraction): standing on the entry zone + confirm ⇒ raid ends, inventory becomes the haul.
+**22.6 — Broken and Threadbare** — per [§16.7](#167-broken-and-threadbare).
 
-**Acceptance:** full micro-loop on the fixture map: fight → some kills ruin parts,
-one live organ extraction under pressure → loot a chest → walk out overloaded →
-"haul summary" debug screen. Weight, durability, freshness all observable.
+**22.7 — Run frame** — new run, 3–4 raids on the same map with rising enemy counts, end screen with a summary of the body you built.
+
+**22.8 — Ichor test** — `test_balance` reproduces the GDD §5.4 table.
+
+**Acceptance (Milestone B):** without debug keys, graft a wolf arm you harvested, keep
+it alive with Ichor, and raid again with a new attack. A full prototype run takes under
+an hour and can be won and lost.
 
 ---
 
-## 24. Stage 5 — The Lair & the Calendar ★ Milestone B
+## 23. Stage 4 — Playtest & Decision ★ Gate
 
-**Goal:** the second half of the game: a navigable lair where every GDD station
-works, driven by a real calendar. After this stage the core loop is closed.
+**Goal:** find out whether the loop is fun before building 1.0.
 
-### Steps
+**23.1 — Prepare** — Windows and Linux builds, first-time hints for harvesting, rejection, and Threadbare, sim log export, a five-question form.
 
-**24.1 — Lair state & map**
-- `LairState` (app state): hand-authored lair map (same map/render tech as raids, [§5](#5-scene-representation)/[§8](#8-efficient-scene-rendering), no turn machine — free realtime movement, interaction prompts at stations).
-- `LairStorage`: material/flesh/fluid stores separate from carried inventory; haul deposit flow on return.
+**23.2 — Test** — 5–10 people who don't know the developer. Don't explain anything. Watch at least three of them play.
 
-**24.2 — Calendar as the master clock**
-- Promote `calendar.h` to the meta driver: every lair activity and travel costs days; `AdvanceDays` fires: part ticks ([§16.3](#163-time-based-part-processes)), storage freshness (cold storage multiplier per tier), brew/craft/research job completion, heat decay, escalation steps (counter only until Stage 8).
-- Activity queue UI: starting a 3-day graft shows what else completes during it. Always confirmable (Pillar P5: show all consequences before committing time).
+**23.3 — Decide** — using the GDD §17.1 criteria:
 
-**24.3 — Flesh Atelier (station 1)**
-- Graft UI on top of Stage 3 sim ([§16.4](#164-grafting-logic-sim-only-ui-in-stage-5)): pick slot → pick stored part → GraftPlan panel (days, fail %, ichor cost, requirements) → confirm → days advance → result. Removal, toughening, purging flows. Atelier tier gates cross-type/internal per GDD §12.
+| Result | Next |
+|--------|------|
+| Most testers pass all four | Start Stage 5; begin looking for an artist |
+| They want another raid but don't fight for parts | Rework harvest rules, retest |
+| They fight for parts but don't want another raid | Rework rejection and grafting, retest |
+| Neither | Stop and rethink the loop. Do not add content |
 
-**24.4 — Cold Storage (station 2)**
-- Capacity slots by tier; per-part decay multiplier (feeds [§17.4](#174-flesh-as-items--harvest-quality) freshness); T3 stasis flag for one part. Simple list UI with freshness bars.
+---
 
-**24.5 — Alchemical Vat (station 3)**
-- `data/fluids.json` + `data/recipes.json`; brew job = recipe + reagents + days; potency from reagent freshness × vat tier. Fluid items usable: in-raid (Consume action — wire Rage Serum, Stone Blood, Iron Salt now) and in-lair (Binding Ichor applies to a part; Quickening pre-dose flag on next graft).
-- Blood-saturation rule (max 2 active serums) as a `SerumState` component with upkeep-phase duration ticking.
+*Everything below is planned, not committed.*
 
-**24.6 — Forge & Workbench (station 4)**
-- Craft/repair from `recipes.json` (weapons/armor/tools/ammo/custom-fit variants); quality cap by tier; repair costs materials + fractions of a day.
+## 24. Stage 5 — Full Body, Items & Lair
 
-**24.7 — Rest Chamber & healing**
-- Rest N days → HP/condition recovery per formulas ([§16.3](#163-time-based-part-processes) regen tick); wound/infection treatment; serum testing (consume safely, see effect description unlocked).
+**Goal:** the systems around the loop at 1.0 size.
 
-**24.8 — Lair upgrades**
-- `data/lair_upgrades.json`: per-room 3-tier tracks, material+coin costs, build days. Room tier stored in `LairState`, gates all the above.
+- **24.1 — 16 slots**, about 45 parts, six resonances, full granted-action set.
+- **24.2 — Items** per [§17.1](#171-items-stage-5): ~12 weapons including ranged and thrown, ~8 armor pieces, tools, durability, Grapple, rebindable keys.
+- **24.3 — Lair screen**: one illustrated screen with six stations and upgrade tiers (`data/lair_upgrades.json`).
+- **24.4 — Six fluids** and the two-serum limit.
+- **24.5 — Strings** move to `strings.json`.
 
-**24.9 — Loop glue (temporary world map)**
-- Placeholder target-select screen: fixture raid map at 3 difficulty presets, travel cost in days. Real world map is Stage 8.
-
-**Acceptance (Milestone B):** the full loop plays end-to-end without debug commands:
-raid → haul → deposit → brew Ichor → graft a harvested wolf arm (days pass, rejection
-managed) → forge a spear → raid again *as a measurably different creature*. This is
-the "is the game good?" milestone — expect a tuning pause here.
+**Acceptance:** a 10-loop run on the prototype map offers at least three clearly
+different bodies, and no station goes unused.
 
 ---
 
 ## 25. Stage 6 — Procedural Raid Generation
 
-**Goal:** replace the fixture map with generated instances of the eight location
-archetypes.
-**Core systems used:** [§7 Efficient Scene Generation](#7-efficient-scene-generation) (read this whole section before starting — it is
-the complete design, this stage is mostly "implement §7 against real content").
+**Goal:** replace the fixed map with generated instances of the four archetypes.
+**Core systems used:** [§7](#7-efficient-scene-generation), [§9](#9-field-of-view), [§6](#6-obstacles-walls-boxes-doors).
 
-### Steps
+**25.1 — Field of view and fog**, then doors and props. Generated maps need them; the fixed map didn't.
 
-**25.1 — Room template format & editor-lite**
-- `data/rooms/*.json`: format per [§7.2](#72-room-templates-authored-content) — ASCII grid + legend (terrain, door sockets N/S/E/W, spawn markers by class, loot markers by table, trap markers), tags (entry, prize, boss, corridor, chapel…).
-- In-game debug viewer: render any template standalone; hot-reload on file change (dev builds) — template authoring is a content bottleneck, make it pleasant early.
+**25.2 — Room templates & viewer** — format per [§7.2](#72-room-templates-authored-content), with hot reload in dev builds.
 
-**25.2 — Graph assembly**
-- `sim/gen/roomgraph.cpp`: per-archetype grammar in `data/locations/*.json` ([§7.3](#73-floor-plan-selection-grammar)). Algorithm per [§7.4](#74-placement--socket-matching-on-a-canvas)–[§7.5](#75-carving--validation): pick rooms → lay out on a canvas via door-socket matching → carve stairs between floors → validate full connectivity (flood fill) → retry on failure (bounded attempts, seeded).
-- Doctest: 1,000 seeds × each archetype ⇒ zero connectivity failures, entry & prize always present.
+**25.3 — Assembly & population** — per [§7.3](#73-floor-plan-selection-grammar)–[§7.6](#76-decoration--population). 1,000 seeds per archetype with zero connectivity failures.
 
-**25.3 — Population**
-- `spawner.cpp` full version per [§7.6](#76-decoration--population): spawn tables per archetype scaled by difficulty inputs (heat, escalation week, prior-raid fortification count); patrol route extraction (waypoints from room graph); loot tables per marker class; opportunity rolls (0–2 per GDD §10.2 — caged beast and cache first, captive/inquisitor with Stage 8 hooks).
+**25.4 — Location signature mechanics** — through `LocationRules` ([§7.8](#78-location-signature-rules-hook)): village muster and fleeing witnesses, warren darkness and tunnels, crypt bell and ward traps. The camp has none.
 
-**25.4 — Location signature mechanics**
-- Per-archetype special rules, implemented against the `LocationRules` interface defined in [§7.8](#78-location-signature-rules-hook): gatehouse portcullis, monastery chant aura, warren darkness + tunnel width, village witness-flee. Castle interior multi-faction and tower/lair boss floors land in Stages 7/9.
+**25.5 — Village and Beast Warren first**, ~10 templates each. Camp and Crypt follow in Stage 9.
 
-**25.5 — Two archetypes shipped now**
-- Author full template pools for **Village** and **Beast Warren** (~15 each) to prove the pipeline breadth (humans+alarm vs beasts+tunnels). Remaining six archetypes are Stage 9 content work.
-
-**Acceptance:** "New raid → Village or Warren → seed shown" generates varied,
-connected, populated maps; same seed reproduces exactly; both archetypes feel
-distinct with their signature rules active.
+**Acceptance:** varied, connected maps; the same seed gives the same map; the two
+locations feel different.
 
 ---
 
 ## 26. Stage 7 — AI, Stealth & Alarms ★ Milestone C
 
-**Goal:** enemies worth sneaking past: perception, the two-stage detection model,
-alarm states, and group behavior.
-**Core systems used:** [§14 Enemy AI](#14-enemy-ai) (read this whole section before starting).
+**Goal:** enemies worth sneaking past.
+**Core systems used:** [§14](#14-enemy-ai).
 
-### Steps
+**26.1 — Perception** — cones, light, noise, and Conspicuousness per [§14.2](#142-perception-update).
 
-**26.1 — Perception**
-- `Perception { visionRange, fovDegrees, hearingRadius }` per enemy def; vision cone check (facing-based) × light level × player conspicuousness multiplier; hearing = accumulated noise events (movement by surface, combat, thrown objects) vs radius. Full mechanics in [§14.2](#142-perception-update).
-- Noise events become first-class `SimEvent`s routed into stealth (`stealth.h/.cpp`).
+**26.2 — Awareness** — per [§14.3](#143-awareness-states). An unaimed first strike on an Unaware target always hits at normal AP cost.
 
-**26.2 — Detection meter & states**
-- Per-enemy awareness meter per [§14.3](#143-awareness-states): rises in cone/on noise, decays out of stimulus. Thresholds: `Suspicious` (move to investigate last stimulus point) → `Alerted` (combat + shout: nearby allies gain awareness + may trigger location alarm).
-- First-strike rule: attack from `Unaware` target state = 0 AP guaranteed hit.
-- UI: per-enemy awareness pips, player visibility/noise indicator in HUD, harvest overlay toggle (wanted-part tinting, from Stage 4 flags).
+**26.3 — Behaviors** — replace `rusher` with the [§14.4](#144-behaviors--utility-selector-not-a-bt-framework) set.
 
-**26.3 — Behavior trees (lightweight)**
-- Replace `melee_rusher` with the composable behavior system of [§14.4](#144-behaviors--utility-selector-not-a-bt-framework) (hand-rolled, keep under ~500 lines total): archetypes `guard_patrol`, `guard_post`, `pack_hunter` (flank via ally-position bias, [§14.5](#145-pack-flanking-the-one-nontrivial-group-maneuver)), `coward` (flee to alarm point), `zealot` (frenzy under chant), `archer` (kite, min-range), `formation` (hold near sergeant; break on sergeant death), `boss_scripted` (per-boss hardcoded phases, Stage 9).
-- Faction service: shared alert level, corpse-found reactions (evidence rule: found corpse ⇒ +alarm stage; *harvested* corpse ⇒ straight to Alerted). Faction blackboard structure in [§14.6](#146-ai-pathfinding-economics--the-faction-blackboard).
+**26.4 — Alarms and evidence** — corpse discovery, dragging, hiding, location alarms.
 
-**26.4 — Alarm state machines per location**
-- Wire Stage 6's `LocationRules` ([§7.8](#78-location-signature-rules-hook)) to detection: village musters militia after 10 turns, gatehouse drops portcullis and reroutes extraction, monastery chant buff activates, camp has none (per GDD).
-- Body dragging (1 AP/tile) and hiding (containers/dark tiles reduce find chance).
+**26.5 — Smell** — war dogs and wolves; undead parts double the range.
 
-**26.5 — Beast senses & panic**
-- Dogs/wolves: smell channel (radius, ×2 vs undead grafts, [§14.2](#142-perception-update) item 3), fear response to fire and to bear-part players (conspicuousness interactions from GDD §4.5).
-
-**Acceptance (Milestone C):** a full-stealth village raid is possible for a low-
-conspicuousness build (enter, live-harvest one target unseen, extract, zero alarm);
-the same attempt with a chimera build fails believably. Guards investigate sounds,
-find corpses, escalate; packs flank in the warren. *The three pillars of play —
-fight, sneak, harvest — all read as intended from here.*
+**Acceptance (Milestone C):** a human-looking body can raid a village, take one organ,
+and leave unseen. A predator body fails the same attempt for reasons the player can name.
 
 ---
 
 ## 27. Stage 8 — Meta Layer
 
-**Goal:** world map, Heat, escalation clock, Grimoire research, black market, and
-real save/load. The campaign becomes a campaign.
+**Goal:** the run becomes a campaign of 10–14 loops.
 
-### Steps
+**27.1 — World map** — four locations, travel time, escalation step, Heat.
 
-**27.1 — World map state**
-- `WorldMapState`: region map (static image + node overlay), location nodes with tier/lock state, travel = days, current date + escalation step display.
+**27.2 — Heat** — one track: `AddHeat(source, amount)`, `DecayHeat(halfDays)`, `Heat()`. Sources are witnesses and evidence. At maximum, the lair is found (GDD §12). No interface for a second track until there is one.
 
-**27.2 — Heat**
-- `sim/heat.h/.cpp`: two tracks (crown/church) per GDD — *behind one interface* so collapsing to one track (GDD risk §18.5) is a data change:
+**27.3 — Escalation** — six steps, one every 6 days, all effects in `data/escalation.json`.
 
-  ```cpp
-  class HeatModel {
-  public:
-      virtual ~HeatModel() = default;
-      virtual void AddWitnessedRaid(FactionId track, int severity) = 0;
-      virtual void AddEscapedWitness(FactionId track) = 0;
-      virtual void AddEvidenceLeft(FactionId track, int amount) = 0;
-      virtual void Decay(float days) = 0;
-      virtual int  Level(FactionId track) const = 0;
-  };
-  class DualTrackHeat   : public HeatModel { /* crown/church tracked separately */ };
-  class SingleTrackHeat : public HeatModel { /* fallback per GDD risk §18.5 */ };
-  ```
+**27.4 — Research** — ~15 nodes. Resonances and bestiary anatomy persist in `profile.json`.
 
-  Sources: witnessed raids, escaped witnesses (AI `coward` reaching map edge now
-  reports, [§14.4](#144-behaviors--utility-selector-not-a-bt-framework)), evidence left. Effects: patrol density input to spawner, village
-  trade lockout, lair-discovery risk roll, inquisitor spawn weighting. Sinks: time,
-  bribes (coin at black market), inquisitor kills.
+**27.5 — The fence** — materials and Heat bribes for coin; refuses above 40 Conspicuousness.
 
-**27.3 — Escalation clock**
-- Weekly steps (visible on map): tier unlocks, enemy mix upgrades, inquisitor activation. All step effects in `data/escalation.json`.
+**27.6 — Save migration** — one function per content version bump.
 
-**27.4 — Grimoire & research**
-- `sim/research.h/.cpp` + `data/research.json` (~40 nodes): tracks (grafting technique, recipes, acclimation, resonance analysis); jobs = days + consumed specimens; parallel-slot count by room tier. Research UI as a simple tiered list (no graph viz needed for v1).
-- Meta-persistence: resonance discoveries + bestiary anatomy knowledge survive run end (GDD §14) — stored in a separate `profile.json`.
-
-**27.5 — Trophy wall & bestiary**
-- Kill/harvest counters per flesh type; threshold unlocks (advanced insight = research discount + parts manifest visibility pre-kill, resolving GDD open question §18.6 in the "unlock" direction).
-
-**27.6 — Save/load**
-- `save/save.cpp`: full serialization — registry snapshot (EnTT snapshot API), map, calendar, lair, heat, research, rng streams, content-version stamp with migration hook.
-
-  ```cpp
-  // save/save.h
-  struct SaveHeader { uint32_t magic; uint32_t contentVersion; uint64_t worldHash; };
-
-  bool SaveGame(const World&, const std::filesystem::path&);
-  std::optional<World> LoadGame(const std::filesystem::path&, const ContentRegistry&);
-  // Migration hook: if header.contentVersion < kCurrentVersion, run
-  // MigrateSave(json&, fromVersion) chain before deserializing — one function per
-  // version bump, applied in sequence.
-  ```
-
-- Save at lair (free) + save-on-exit in raid (delete-on-load). Round-trip doctest: save → load → world hash identical.
-
-**27.7 — Events**
-- Lair discovery raid (defense mission on the lair map, or the cut-list flat penalty if schedule demands), inquisitor roaming injection into raids, black-market contact (unlocked via captive-rescue opportunity).
-
-**Acceptance:** a 5+ hour campaign file: heat visibly changes raid difficulty and
-options, escalation forces forward motion, research gates open mid-run powers,
-save/load is transparent. Run end → new run keeps grimoire knowledge.
+**Acceptance:** a complete run without the finale takes 3–5 hours, and escalation and Heat
+visibly change decisions.
 
 ---
 
 ## 28. Stage 9 — Content Fill & Balancing
 
-**Goal:** everything the GDD scope table lists, in data. Code changes should be rare
-and small here — if content work forces code changes, the earlier stages leaked.
+**28.1 — Remaining locations and bosses** — Bandit Camp, Monastery Crypt, the Warren Alpha, and the hand-authored Lower Crypt with the Unfinished One.
+**28.2 — Full roster** — all 12 enemies with parts manifests. The loader's two-donor rule becomes an error.
+**28.3 — Balancing** — extend `test_balance` into a headless run simulator: Ichor per loop, kill times, escalation versus body growth. Soak test 1,000 generated raids with random legal actions, zero crashes or dead ends.
+**28.4 — First-time hints** for everything added since Stage 4.
+**28.5 — Second playtest** with new testers and full runs.
 
-### Steps
-
-**28.1 — Remaining six location archetypes** — template pools + signature rules + bosses: Bandit Camp, Monastery Crypt (revenants, ward traps), Gatehouse, Castle Interior (multi-faction servants/knights/Lord duel), Mage Tower (arcane traps, shifted-floor gimmick, Vessig phases), Sunken Lair (flood/Lungs rules, The Unfinished One — the harvest-you-back grapple). Bosses use `boss_scripted` per [§14.4](#144-behaviors--utility-selector-not-a-bt-framework).
-**28.2 — Full rosters** — all 24 enemies with parts manifests ([§13.2](#132-definitions-dataenemiesjson)); all ~90 parts ([§16.1](#161-content--body-model)); granted actions completed (force lash, twist strike, throw voice…); all 12 resonances ([§16.5](#165-resonances)); 14 fluids; ~55 items; arcane branch (mage flesh + conductant economy).
-**28.3 — The broken state & scarring** — full GDD §14 flow with its dedicated UI moment.
-**28.4 — Balancing pass** — spreadsheet-exported simulations for: ichor economy per raid cycle (GDD risk §18.1), TTK curves by tier, carry-weight pressure, escalation vs progression race. Add a headless autoplayer (random-but-legal actions, using `Legal()` from [§12.3](#123-the-turn-input-loop-how-input-becomes-sim)) for soak testing: 1,000 generated raids, zero crashes/softlocks.
-**28.5 — Tutorialization** — contextual first-time hints (first corpse → harvest prompt; first rejection fever → explanation), no separate tutorial level.
-
-**Acceptance:** GDD §17 table fully checked off; a complete campaign is winnable and
-loseable; soak tests clean.
+**Acceptance:** the GDD §17 table for 1.0 is complete, and a run can be won and lost.
 
 ---
 
 ## 29. Stage 10 — Polish, Audio, Release
 
-**29.1 — Audio system** — `engine/audio.h/.cpp` on SDL3 audio streams: SFX events mapped from `SimEvent`s (§1 principle 3), ambient beds per location, alarm-state soundscapes, the per-flesh-type idle layers and the graft sound (GDD §16), lair theme with conspicuousness-driven degradation (stem crossfade).
-**29.2 — Visual polish** — final sprite pass, lighting/darkness rendering ([§9](#9-field-of-view) light rules), hit effects, screen shake budget (subtle), UI skin pass (surgical field-notes aesthetic per GDD §15).
-**29.3 — UX hardening** — full keyboard-only audit ([§12](#12-player-control)), rebinding UI, colorblind-safe status palette, text scaling, `strings.json` sweep for localization readiness.
-**29.4 — Performance & stability** — profile against the budgets in [§18.2](#182-performance-budgets-assert-in-ci-where-possible) (target: 144 fps render, <5 ms worst sim apply on generated maps), memory audit of registries, crash reporter (minidump + log).
-**29.5 — Release engineering** — Windows cross-build or native CI runner, itch/Steam depot layout, settings file (window/vsync/volume), version stamping, demo build flag (2 archetypes, 1 week clock cap).
+**29.1 — Audio** — `engine/audio.h/.cpp` on SDL3 audio streams, driven by `SimEvent`s: combat, the graft sound, flesh-type idle layers, location alarms, the lair theme (GDD §16).
+**29.2 — Original art** — body screen first, then lair, then sprites. If DawnLike is replaced entirely, remove its credit and files. If any of it ships, follow `assets/sprites/dawnlike/LICENSE.txt`.
+**29.3 — UX** — keyboard-only pass, rebinding screen, status icons that don't rely on color, text scaling.
+**29.4 — Stability** — check the budgets in [§18.2](#182-performance-budgets-assert-in-ci-where-possible); crash log export.
+**29.5 — Release** — itch and Steam packaging, settings file, version stamp, and a demo limited to the Village and Warren.
 
 ---
 
@@ -1946,15 +1851,8 @@ loseable; soak tests clean.
 
 | Milestone | After stage | Proves |
 |-----------|-------------|--------|
-| **A — Combat slice** | 2 | Fighting on a grid with zones/limb-targeting is fun in isolation |
-| **B — Closed loop** | 5 | Raid→harvest→lair→graft→raid loop is compelling; body-as-build fantasy lands |
-| **C — Full raid experience** | 7 | Stealth/fight/harvest triangle + procedural variety hold up |
-| **1.0** | 10 | Full campaign, 8 locations, complete content scope |
-
-**Sequencing rules:**
-- Never start Stage N+1 with Stage N's acceptance criteria unmet — the acceptance
-  demos are the schedule's honesty mechanism.
-- Tuning pauses are *scheduled* at A and B; the GDD's open questions (§18) each name
-  the stage where they get answered by play, not by argument.
-- Content authoring (room templates, enemy defs) can run in parallel with code from
-  Stage 6 onward — the JSON pipelines exist precisely so this parallelizes.
+| **A — Combat & harvest** | 2 | Killing carefully is a real decision |
+| **B — Closed loop** | 3 | Grafting changes how the next raid plays |
+| **Gate — Playtest** | 4 | Strangers want another raid. Decides whether 1.0 happens |
+| **C — Full raid** | 7 | Fighting, sneaking, and harvesting hold up on generated maps |
+| **1.0** | 10 | Complete 3–5 hour run, four locations and a finale |

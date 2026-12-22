@@ -1,5 +1,8 @@
 # Player Movement & Animation Testbed
 
+> **Status: complete.** This describes the spike as it was planned, when the project
+> followed GDD v0.1. Stage 1 of the master plan replaces its map and movement code.
+
 **Companion to:** `docs/TECHNICAL_MASTER_PLAN.md`
 **Purpose:** a minimal, runnable scene that proves out three things end-to-end —
 real sprite-sheet loading, 8-directional grid movement with a tweened render
@@ -212,7 +215,7 @@ struct AnimatedSprite {
 
 This is intentionally *not* `GridPos {ivec2}` / `Renderable {spriteId, layer}`
 / `Facing` exactly as listed in
-[§20.2](TECHNICAL_MASTER_PLAN.md#202--world--core-components) — this spike
+[§20.2](TECHNICAL_MASTER_PLAN.md#20-stage-1--grid-world--turn-loop) — this spike
 only needs what movement+animation needs. Stage 1.2 will reconcile this file
 with the full component set (adding `Facing`, `Renderable`, `BlocksTile`,
 folding `MoveTween` into the general tween/effects system) rather than this

@@ -1,5 +1,8 @@
 # FLESHGOLEM: ANATHEMA — Code Implementation Plan
 
+> **Superseded — do not build from this.** Written for GDD v0.1 and kept for history.
+> Use [`TECHNICAL_MASTER_PLAN.md`](TECHNICAL_MASTER_PLAN.md) and [`GDD.md`](GDD.md).
+
 **Companion to:** `docs/GDD.md` (v0.1)
 **Codebase:** C++20, SDL3 3.4.x, EnTT 3.16, glm 1.0, SDL3_ttf 3.2 — CMake, system-first with FetchContent fallback
 **Current state:** engine/game scaffold in place (`Application` shell, `GameInterface`, `Resources`, empty `components.h`)
