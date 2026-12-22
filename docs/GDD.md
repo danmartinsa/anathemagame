@@ -1,6 +1,7 @@
 # FLESHGOLEM: ANATHEMA — Game Design Document
 
-**Version:** 0.2 (internal draft)
+**Version:** 0.3 (internal draft)
+**Companions:** [`LEVELS.md`](LEVELS.md), [`ENEMIES.md`](ENEMIES.md), [`COMBAT_FLOW.md`](COMBAT_FLOW.md), [`TECHNICAL_MASTER_PLAN.md`](TECHNICAL_MASTER_PLAN.md)
 **Genre:** Turn-based tactical RPG / extraction roguelite
 **Perspective:** Overhead grid, square tiles
 **Primary reference:** Quasimorph. Secondary: XCOM (limb/aim economy), Darkwood (tone), Project Zomboid (body simulation depth)
@@ -10,7 +11,7 @@
 
 Numbers marked † are starting values for the prototype, not final balance.
 Section numbers match v0.1 so references from the technical docs still resolve.
-Changes from v0.1 are listed in [Appendix A](#appendix-a--changes-from-v01); ideas
+Changes are listed in [Appendix A](#appendix-a--changes-from-v01); ideas
 moved past 1.0 are in [Appendix B](#appendix-b--after-10).
 
 ---
@@ -395,6 +396,9 @@ costs half a day of recovery (§14.1). Undead give none.
 ### 7.1 Structure
 
 - Square grid, 8-directional. The player acts, then each enemy group in initiative order. No overwatch.
+- **Each enemy attacks at most once per turn**, however much AP it has. Uniques may attack twice; their entry says so. The player has no such limit.
+- **Heavy enemy attacks are announced:** the tiles are marked one turn before they are struck.
+- The screen shows every tile alert enemies can attack next turn.
 - Player AP: base 6, range 4–9. AP is tracked in quarter points.
 - Hit chances are always shown before committing.
 
@@ -407,6 +411,9 @@ costs half a day of recovery (§14.1). Undead give none.
 | Target a zone | +1 | Choose head, arms, or legs (§7.3) |
 | Aim | 1 | +15% on the next attack, does not stack |
 | Guard | 1 | Halves the next hit taken |
+| **Shove** | 1 | Push an adjacent enemy one tile. Into something solid: Knockdown. Off a ledge: 6 Vitality and Knockdown. Not bears or uniques |
+| **Special move** | 3 | One per weapon: Spear *Pin* (hit, target can't move next turn), Falchion *Hamstring* (hit the legs with no penalty), Club *Stagger* (hit, +2 Vitality damage, target loses its next attack) |
+| **Transfuse** | 2 | Use a human or predator blood vial: +8 Vitality†. Twice per raid |
 | Grapple | 2 | Contested by melee; a pinned human or beast counts as Dying for harvest, without the timer |
 | Bandage | 2 | Stops your bleeding |
 | Consume serum | 1 | Onset depends on Heart |
@@ -440,7 +447,7 @@ harvest quality after the hit.
 ### 7.4 Vitality: how things go down
 
 v0.1 killed enemies by emptying the head or torso, which also ruined everything worth
-taking from it. In v0.2, **zone HP and life are separate**.
+taking from it. Now **zone HP and life are separate**.
 
 - Every enemy has zone HP *and* one **Vitality** pool (blood and shock together).
 - A hit reduces the zone's HP and removes Vitality by the zone's multiplier.
@@ -487,7 +494,8 @@ following counter-behaviors are part of the design, not optional AI polish:
 
 **Bleeding** (Vitality per turn), **Infection** (−5% condition per day on one part;
 starts after a raid if bleeding was never treated with Iron Salt; one day of rest
-cures it), **Stun**, **Knockdown**, **Fear**, **Pain** (−5% accuracy per part of yours
+cures it), **Stun** (loses its next turn), **Knockdown** (standing up costs 2 AP; attacks
+against it have +20% accuracy), **Fear**, **Pain** (−5% accuracy per part of yours
 at 0 HP).
 
 ### 7.6 Dying and Dead
@@ -496,6 +504,9 @@ at 0 HP).
 - Then it is **Dead**. External parts remain available; organs do not (exception in §5.2).
 - Attacking a Dying enemy (2 AP) finishes it immediately, if you need the noise to stop.
 - Undead go through the same states.
+
+Bodies are contested: dogs and wolves feed on the Dying, and zealots give last rites that
+end the organ window ([COMBAT_FLOW.md](COMBAT_FLOW.md#4-bodies-on-the-ground)).
 
 The timer runs while the rest of the fight continues. Five AP of surgery in a hostile
 room is the game's signature risk.
@@ -512,7 +523,6 @@ have stopped. Six granted actions in 1.0, two (Bite, Claw) in the prototype.
 
 - Raids begin unalerted unless Heat says otherwise. Enemies have **vision cones** (range × Conspicuousness multiplier, §4.5) and **hearing radii**.
 - Detection is a meter per enemy: *suspicious* (investigates) → *alerted* (fights, may raise the alarm).
-- **Alarm states** are per location (§10).
 - Darkness halves vision range. Most humans carry light or stay near it.
 - Bodies are evidence. A corpse raises the alarm one stage; a *harvested* corpse alerts whoever finds it. Corpses can be dragged (1 AP per tile) or hidden.
 
@@ -521,6 +531,29 @@ cost**. Targeting a zone still costs +1 AP and rolls against that zone's penalty
 there is no guaranteed headshot. Every attack makes noise (radius 4†). In v0.1 the
 first strike cost 0 AP, which made clearing a map one free kill at a time the best
 strategy.
+
+### 8.1 Disturbance
+
+One clock per raid, always visible. It replaces separate alarm rules per location and
+gives waiting a cost.
+
+| Points† | Source |
+|---------|--------|
+| +1 | Every 5 turns |
+| +1 | Each turn in which a fight is heard by someone not in it |
+| +3 | A body is found (+5 if harvested) |
+| to 30 | A bell is rung |
+
+| Stage | From | What happens everywhere |
+|-------|------|-------------------------|
+| **Quiet** | 0 | Placement as described in the level |
+| **Uneasy** | 10 | Enemies notice you 25% faster |
+| **Searching** | 20 | One group goes to the last noise |
+| **Hunted** | 30 | Everyone alert knows your last seen tile |
+
+Each level adds its own event to each stage ([LEVELS.md](LEVELS.md)). The clock never
+goes down during a raid, and the next stage's event is shown in advance once you have
+seen it.
 
 ---
 
@@ -562,27 +595,28 @@ home heavy is the design.
 
 ## 10. Raid Locations
 
-Four archetypes in 1.0, assembled from hand-authored room templates. Each has one
-entry zone (= extraction zone) and possible secondary exits.
+Four location types in 1.0, with ten hand-authored levels between them. Each level has
+one entry zone (= extraction zone) and a secondary exit; the finale has only the entry.
+Maps, placement, and exploration are in [LEVELS.md](LEVELS.md).
 
-| # | Location | Tier | Enemies | Signature harvest | Signature risk |
-|---|----------|------|---------|-------------------|----------------|
-| 1 | **Village** | 1 | Farmers, militia, priest, war dogs | Common human flesh | Highest Heat. Witnesses run for the edge of the map; militia muster 10 turns after the bell |
-| 2 | **Bandit Camp** | 1–2 | Brigands, hired swords, war dogs | Conditioned human flesh, weapons, coin | No Heat, no alarm: everyone just fights |
-| 3 | **Beast Warren** | 2 | Wolves, cave bears, the Alpha | Prime predator parts, no equipment | Tunnels, darkness, pack flanking |
-| 4 | **Monastery Crypt** | 2–3 | Zealot guards, revenants | Undead flesh | The bell seals the main exit; ward traps |
+| Location | Levels | Signature harvest | Signature risk |
+|----------|--------|-------------------|----------------|
+| **Village** | Marsh End, Cobb's Ford, Aldergate | Common human flesh | Highest Heat. Farmers run to report, the priest rings the bell |
+| **Bandit Camp** | Gallows Crossing, The Quarry | Conditioned flesh, weapons, coin | No Heat and no bell: everyone just fights |
+| **Beast Warren** | The Thornmother, The Alpha's Hollow | Prime predator parts | Tunnels, darkness, packs |
+| **Monastery Crypt** | The Ossuary, The Bell Choir | Undead flesh | Ward traps; the bell seals the main exit and wakes the dead |
 
-**Finale: the Lower Crypt.** A hand-authored floor below the monastery, opened by the
-research *The Unfinished Work*, which consumes one specimen of each flesh type.
-Killing the Unfinished One wins the run.
+**Finale: the Lower Crypt.** Opened by the research *The Unfinished Work*, which consumes
+one specimen of each flesh type, or by the page found in the Bell Choir. Killing the
+Unfinished One wins the run.
 
-**Prototype:** one fixed, hand-authored map. No generation.
+**Prototype:** the Quarantine Barn, replayed with more enemies each time.
 
-### 10.1 Generation rules
+### 10.1 Variation
 
-- Each archetype has a pool of ~10 room templates and a graph of which rooms connect.
-- Fixed per archetype: entry room, prize room, miniboss placement.
-- Difficulty per visit: Heat → patrols; escalation step → enemy mix; previous raids on the same place → barricades and extra dogs.
+Levels don't change shape. Each visit rolls a **condition** such as rain, fog, or night;
+each level changes permanently once after your first raid; and escalation upgrades some
+enemies. Rules are in [LEVELS.md §4](LEVELS.md#4-what-changes-between-visits).
 
 ### 10.2 Opportunities
 
@@ -622,6 +656,8 @@ bestiary shows threat on the left, anatomy on the right.
 | Militiaman | 16 | 8 | 18 | 10 | 12 | 1 | 5 | 60% | Spear, 5 pierce, bleed 2 |
 | Wolf | 14 | 8 | 16 | 10 | 10 | 0 | 7 | 65% | Bite, 5 pierce, bleed 2 |
 | Revenant | 18 | 10 | 26 | 14 | 14 | 1 | 4 | 60% | Club, 6 blunt |
+
+Full stats, tells, and counters for all twelve are in [ENEMIES.md](ENEMIES.md).
 
 ### 11.3 AI behavior
 
@@ -686,7 +722,7 @@ stat bonuses.
 ### 13.3 World escalation clock
 
 Every 6 days†: +1 step, 6 steps total. Steps add patrols and better-armed enemy mixes,
-and unlock the Warren (step 1) and Crypt (step 2). After step 6 every raid starts with
+and unlock levels ([LEVELS.md](LEVELS.md#1-the-level-list)). After step 6 every raid starts with
 one enemy group already suspicious, and stays that way. The clock is always visible.
 
 ### 13.4 Difficulty
@@ -779,8 +815,7 @@ player's own sound.
 | Flesh types | 3 | 3 |
 | Graftable parts | ~20 | ~45 |
 | Enemy types | 3 | 12 |
-| Locations | 1 fixed map | 4 + finale |
-| Room templates | — | ~40 + authored finale |
+| Levels | 1 map, replayed | 10 authored, across 4 location types |
 | Fluids | 2 | 6 |
 | Weapons / armor | 3 / 0 | ~12 / ~8 |
 | Resonances | 1 | 6 |
@@ -795,7 +830,7 @@ player's own sound.
 2. **Combat and harvest** — three enemies, zones, Vitality, Dying, part quality.
 3. **Closed loop** — 8 slots, grafting, rejection, Ichor, menu lair.
 4. **Test** — 5–10 people who don't know the developer play it without help.
-5. **Only if it passes** — generation, stealth, full content, original art.
+5. **Only if it passes** — stealth, levels, full content, original art.
 
 The prototype passes if most testers:
 
@@ -816,7 +851,7 @@ The engine gets a feature only when the next playable build needs it.
 ### 17.3 Cut-first list
 
 In order: opportunities, armor fitting, Toughening, Marrow Broth and Grave Tincture,
-Bandit Camp (its enemies move to the Village and roads).
+visit conditions, then levels 5 (The Quarry) and 9 (The Bell Choir).
 
 ---
 
@@ -828,8 +863,10 @@ Bandit Camp (its enemies move to the Village and roads).
 4. **Conspicuousness dead end** — a full-predator body loses stealth and trade. Intended, but its power must make up for it.
 5. **Heat** — one track in 1.0. Splitting Crown and Church is an Appendix B idea.
 6. **Open:** are parts manifests visible before the first kill? Current lean: hidden until you've harvested one of that enemy, then remembered across runs.
-7. **Open:** raids have no turn limit, so waiting is free. If testers wait out patrols or timers, add a per-raid pressure clock.
-8. **Open:** is losing a limb on every break too harsh with only 6 limb slots in 1.0 and 4 in the prototype?
+7. **Disturbance pacing** — §8.1 is untested. If it hurries players past the interesting decisions, slow the time points before removing them.
+8. **Authored levels may get stale** — ten levels in a 10–14 loop run means repeats. Conditions and return changes must be enough; if not, add entry points before considering generation.
+9. **Group fights** — v0.2's numbers made three enemies unbeatable. v0.3 is tuned by simulation ([COMBAT_FLOW.md](COMBAT_FLOW.md#5-what-the-numbers-say)), not yet by play.
+10. **Open:** is losing a limb on every break too harsh with only 6 limb slots in 1.0 and 4 in the prototype?
 
 ---
 
@@ -852,6 +889,18 @@ Bandit Camp (its enemies move to the Village and roads).
 | Lair | Walkable map, 8 rooms, defense event | One screen, 6 stations, flat penalty | Scope |
 | Escalation | Every 7 days, no end | Every 6 days, 6 steps | Fits the shorter run |
 
+### v0.2 → v0.3
+
+| Area | v0.2 | v0.3 | Why |
+|------|------|------|-----|
+| Enemy attacks | As many as AP allows | One per turn | Two enemies usually beat a starting body; three always did |
+| Recovery in raids | None | Transfuse | One bad fight ended a raid |
+| Player moves | Attack, aim, guard | Adds Shove and one special per weapon | Fights were static |
+| Alarms | Per location | One Disturbance clock with level events | Clearer, and waiting has a cost |
+| Levels | Assembled from ~40 room templates | Ten authored levels with changing conditions | Less work for one developer, better pacing |
+
+---
+
 ## Appendix B — After 1.0
 
 Kept for updates or a sequel. None of it should shape 1.0 code beyond keeping content
@@ -860,5 +909,7 @@ data-driven. Full descriptions are in v0.1 (git history of this file).
 - **Flesh:** avian, reptile, prey, magical beast (mutation), mage flesh and the arcane branch. Each needs at least two donor enemies.
 - **Locations:** Castle Gatehouse, Castle Interior, Vessig's Tower, the Sunken Lair.
 - **Slots:** neck, shoulders, stomach, vocal tract, feet, split spine and paired organs.
+- **Levels:** procedural assembly from room templates (design kept in the master plan, §7).
+- **Enemies:** twelve ideas in [ENEMIES.md](ENEMIES.md#6-ideas-after-10).
 - **Systems:** splicing, grown armor, voice mimicry, permanent acclimation, roaming Inquisitor, captives, trophy wall, walkable lair, lair defense, separate Church Heat, masterwork gear.
 - **Fluids:** Quickening Broth, Stone Blood, Arcane Conductant, Wyrm Ash Tincture.

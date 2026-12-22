@@ -1,6 +1,6 @@
 # FLESHGOLEM: ANATHEMA — Technical Master Plan
 
-**Companion to:** `docs/GDD.md` (v0.2). If this document and the GDD disagree about a
+**Companion to:** `docs/GDD.md` (v0.3), `docs/LEVELS.md`, `docs/ENEMIES.md`, `docs/COMBAT_FLOW.md`. If this document and the GDD disagree about a
 rule, the GDD wins. This document decides how rules are built, and in what order.
 **Supersedes:** `docs/IMPLEMENTATION_PLAN.md` and `docs/TECH_CORE_SYSTEMS.md`, kept for
 history only.
@@ -37,7 +37,7 @@ systems, so check this table before building one:
 |-----------------|-------------------------------|--------------------|
 | §5 Scene, §10 Movement | `Map`, occupancy, one floor, A*, bump | Multi-floor |
 | §6 Obstacles | Walls only | Props, doors, pushing |
-| §7 Generation | — (one authored map) | All of it |
+| §7 Generation | — (one authored map) | Not in 1.0. Kept as an after-1.0 design |
 | §8 Rendering | Terrain, actors, corpses, floaters | Fog, remembered props |
 | §9 Field of view | — (whole map visible) | All of it |
 | §12 Player control | Step, attack, zone targeting, harvest, end turn | Throwing, modal inventory |
@@ -81,7 +81,7 @@ systems, so check this table before building one:
 - [22. Stage 3 — The Closed Loop ★ Milestone B](#22-stage-3--the-closed-loop--milestone-b)
 - [23. Stage 4 — Playtest & Decision ★ Gate](#23-stage-4--playtest--decision--gate)
 - [24. Stage 5 — Full Body, Items & Lair](#24-stage-5--full-body-items--lair)
-- [25. Stage 6 — Procedural Raid Generation](#25-stage-6--procedural-raid-generation)
+- [25. Stage 6 — Levels & Exploration](#25-stage-6--levels--exploration)
 - [26. Stage 7 — AI, Stealth & Alarms ★ Milestone C](#26-stage-7--ai-stealth--alarms--milestone-c)
 - [27. Stage 8 — Meta Layer](#27-stage-8--meta-layer)
 - [28. Stage 9 — Content Fill & Balancing](#28-stage-9--content-fill--balancing)
@@ -112,8 +112,8 @@ systems, so check this table before building one:
    using Action = std::variant<
        MoveAction, PathAction, WaitAction,
        OpenDoorAction, CloseDoorAction, PickLockAction, ForceAction, PushAction,
-       AttackAction, AimAction, GuardAction, BandageAction, GrappleAction,
-       TakeBloodAction, HarvestAction, FinishAction,
+       AttackAction, SpecialMoveAction, ShoveAction, AimAction, GuardAction,
+       BandageAction, TransfuseAction, GrappleAction, TakeBloodAction, HarvestAction, FinishAction,
        EndTurnAction /* grows per stage; see Part III */>;
 
    struct ApplyResult {
@@ -135,7 +135,7 @@ systems, so check this table before building one:
        DoorToggledEvent, PropDamagedEvent, NoiseEvent,
        GraftCompletedEvent, RejectionThresholdEvent, PartNecrosisEvent,
        ItemPickedUpEvent, HarvestCompletedEvent,
-       AwarenessChangedEvent, AlarmRaisedEvent, CorpseFoundEvent /* … */>;
+       AwarenessChangedEvent, DisturbanceStageEvent, CorpseFoundEvent /* … */>;
    ```
 
 4. **Determinism.** One seeded RNG stream per concern (`rngGen`, `rngCombat`, `rngAi`),
@@ -293,10 +293,7 @@ fleshgolem/
 │   ├── bindings.json
 │   ├── escalation.json
 │   ├── lair_upgrades.json
-│   ├── locations/               # one file per archetype (grammar)
-│   │   ├── village.json
-│   │   └── ...
-│   └── rooms/                   # room template files per archetype
+│   └── levels/                  # one file per authored level (§25.2)
 ├── assets/                      # png, ttf, wav/ogg — see assets/README.md
 │   ├── fonts/
 │   └── sprites/
@@ -314,7 +311,7 @@ fleshgolem/
 │   ├── test_combat.cpp
 │   ├── test_balance.cpp        # reproduces the GDD §7.4 and §5.4 tables
 │   ├── test_save.cpp
-│   ├── test_gen.cpp
+│   ├── test_levels.cpp
 │   ├── test_ai.cpp
 │   ├── test_turns.cpp
 │   └── ...
@@ -352,9 +349,7 @@ fleshgolem/
         │   ├── heat.h/.cpp
         │   ├── research.h/.cpp
         │   ├── location_rules.h # LocationRules interface (§7, §25.4)
-        │   └── gen/             # procedural generation
-        │       ├── roomgraph.h/.cpp
-        │       └── spawner.h/.cpp
+        │   └── spawner.h/.cpp   # level file + condition + escalation -> entities
         ├── data/                # content loading
         │   ├── registry.h/.cpp  # typed content registries + id interning
         │   └── loaders.cpp      # JSON -> defs
@@ -507,7 +502,7 @@ entities simply don't get turns (frozen world, Quasimorph-style). `World` holds
 `std::vector<Floor>` and an `activeFloor` index. Cross-floor sound/alarm is handled
 at the location-rules level (a raised alarm sets faction alertness on all floors),
 not by simulating inactive floors. See [§6.3 Doors](#63-doors) and
-[§25.4 Location signature mechanics](#25-stage-6--procedural-raid-generation).
+[§25.4](#25-stage-6--levels--exploration).
 
 ---
 
@@ -575,12 +570,16 @@ struct Door { bool open; bool locked; int lockTier; bool jammed; };
   lockpicks, success = lockpick tier + Hands fine-work vs lockTier, failure emits
   noise), `ForceAction` (2 AP, melee-bonus check, always loud, may jam the door permanently
   open/broken).
-- Doors are placed only on template-declared door sockets (§7.2), guaranteeing they
+- Doors are placed only where a level's grid has `+` or `L`; `test_levels` checks that they
   always sit in a 1-wide wall gap — no orphan-door validation needed at runtime.
 
 ---
 
 ## 7. Efficient Scene Generation
+
+> **Not in 1.0.** GDD v0.3 uses ten authored levels ([LEVELS.md](LEVELS.md)). This section is
+> kept in case a generator is worth building later. Three parts still apply to authored
+> levels: population (§7.6, spawning only), finalize (§7.7), and `LocationRules` (§7.8).
 
 Generation runs once at raid start. Budget: **< 50 ms** for the largest location
 (measured, not guessed — see [§18.2](#182-performance-budgets-assert-in-ci-where-possible)). At our scale the challenge is *quality and
@@ -743,15 +742,15 @@ constraint solver.
 ### 7.8 Location signature rules hook
 
 Per-archetype special rules attach at finalize time, one small interface implemented
-per archetype (Stage 6.4 in the roadmap, [§25.4](#25-stage-6--procedural-raid-generation)):
+per archetype (Stage 6.4 in the roadmap, [§25.4](#25-stage-6--levels--exploration)):
 
 ```cpp
 // sim/location_rules.h
-enum class AlarmStage { None, Suspicious, Alerted, FullLockdown };
+enum class DisturbanceStage { Quiet, Uneasy, Searching, Hunted };   // GDD §8.1
 
 struct LocationRules {
     virtual ~LocationRules() = default;
-    virtual void OnAlarm(World&, AlarmStage stage) {}       // e.g. the crypt bell seals the main exit
+    virtual void OnStage(World&, DisturbanceStage stage) {} // e.g. Hunted seals the crypt's main exit
     virtual void OnTurnStart(World&) {}                     // e.g. village muster countdown
     virtual void OnCorpseFound(World&, entt::entity corpse, entt::entity finder) {}
 };
@@ -1328,6 +1327,21 @@ struct HitChance {
 - Aim gives +15% on the next attack and doesn't stack. Guard halves the next hit.
 - There is no evasion stat. Every term above appears in the preview (§12.5).
 
+**Enemy attack limit.** `Actor` has `attacksPerTurn` (1; uniques 2) and `attacksLeft`, reset
+at the start of its phase. `Legal()` rejects further attacks. The player's is unlimited.
+
+**Shove, special moves, Knockdown** (GDD §7.2, §7.5). `ShoveAction` moves the target one
+tile directly away; if `BlocksMove` is true there, it applies Knockdown instead. Special
+moves are data in `weapons.json`: a normal attack profile plus one effect (`pin`,
+`legs_no_penalty`, `stagger`).
+
+**Announced attacks.** An enemy stores `Announced { tiles, attack }` at the end of its turn
+and resolves it at the start of its next one, hitting whoever stands there. Stagger, Stun,
+and Knockdown clear it. It is sim state, so it is saved.
+
+**Threat overlay.** `ThreatenedTiles(world, enemy)` runs the same movement and reach rules
+the AI uses, so the overlay can't promise something the AI won't respect.
+
 **Enemies hitting the player** don't choose a zone. After a successful roll, `rngCombat`
 picks torso 60%, arm 15%, leg 15%, head 10% (`rules.json`), then left or right.
 
@@ -1529,7 +1543,7 @@ and result can't disagree.
 
 - `HarvestAction { target, manifestIndex }`: 3 AP external (Dying or Dead), 5 AP organ (Dying; Liver and Kidneys also shortly after death).
 - Progress is stored on the target: `HarvestProgress { manifestIndex, apSpent }`. An action spends what AP is available and finishes when the total is reached. Moving out of adjacency or choosing another part clears it.
-- `TakeBloodAction` (1 AP): one vial per Dying enemy that bleeds.
+- `TakeBloodAction` (1 AP): one vial per Dying enemy that bleeds. `TransfuseAction` (2 AP) uses one for +8 Vitality, twice per raid.
 - `FinishAction` (2 AP): Dying → Dead.
 - Quick harvest (1 AP, −40% quality) sits behind a flag in `rules.json` for the playtest.
 
@@ -1547,7 +1561,7 @@ overloaded 0.75 AP and no sprint. The current band is always on the HUD.
 ### 17.6 Haul and extraction
 
 Standing on the entry zone + confirm ends the raid. Carried parts and items move to lair
-storage. Containers and loot tables arrive with generation in Stage 6.
+storage. Containers and loot tables arrive with the levels in Stage 6.
 
 ---
 
@@ -1563,9 +1577,10 @@ storage. Containers and loot tables arrive with generation in Stage 6.
 | `test_turns` | AP accounting in quarter points, bump table, phase order, Dying timer | Stage 1–2 |
 | `test_save` | save → load → identical world hash, then identical results for the same next 100 actions | Stage 1, extended every stage |
 | `test_combat` | hit-chance table, `ResolveHit` per damage type, bleed never damages a zone, guard | Stage 2 |
-| `test_balance` | reproduces the GDD §7.4 kill table (Monte Carlo, ±3 points) and the §5.4 Ichor table | Stage 2–3 |
+| `test_balance` | reproduces the GDD §7.4 kill table (Monte Carlo, ±3 points), the group-fight table in COMBAT_FLOW.md §5, and the §5.4 Ichor table | Stage 2–3 |
+| `test_levels` | every level: rectangular, one entry, every marker reachable, first enemy ≥ 9 steps from the entry, groups ≥ 7 steps apart | Stage 1, for each new level |
 | `test_body` | `DeriveStats` table, bands, rejection timeline, graft outcomes, Broken and Threadbare | Stage 3 |
-| `test_fov`, `test_gen` | shadowcast fixtures; 1,000 seeds per archetype with zero connectivity failures | Stage 6 |
+| `test_fov` | shadowcast fixtures | Stage 6 |
 | `test_ai` | perception truth table, awareness thresholds, flank slots, coward reaches the edge | Stage 7 |
 
 When a balance value changes on purpose, update the GDD table and `test_balance` in the
@@ -1575,7 +1590,7 @@ same commit.
 
 | Operation | Budget | Expected actual |
 |-----------|--------|-----------------|
-| Full scene generation (largest archetype) | 50 ms | < 10 ms |
+| Load the largest level | 50 ms | < 10 ms |
 | Player FOV pass (r=12, 80×80) | 0.5 ms | < 0.1 ms |
 | Single A* (80×80 worst case) | 0.5 ms | < 0.1 ms |
 | Full enemy faction phase, 40 actors | 5 ms | < 1 ms |
@@ -1585,7 +1600,7 @@ Budgets are generous on purpose: exceeding one means a *bug*, not a scaling wall
 
 ### 18.3 Debug tooling (build alongside, not after)
 
-- `F1`: tile grid, occupancy, blockers. `F2`: AI paths and, from Stage 7, senses. `F3`: generation overlay (Stage 6).
+- `F1`: tile grid, occupancy, blockers. `F2`: AI paths and, from Stage 7, senses. `F3`: level markers, groups, and routes.
 - Debug keys: graft any part, advance half a day, set Vitality, spawn an enemy.
 - Sim log: every `Apply` appends `(turn, actor, action, AP before/after, events)` to a ring buffer, dumped on crash and exportable by testers in Stage 4.
 
@@ -1642,7 +1657,7 @@ and working save/load. No combat.
 
 **20.1 — Map**
 - `sim/map.h/.cpp` per [§5.2](#52-the-map-struct), with the occupancy functions ([§5.3](#53-occupancy-index-maintenance--the-one-invariant-that-must-never-break)) and blocking queries ([§5.4](#54-composite-blocking-queries)).
-- One authored map in `data/maps/prototype.txt`, about 30×30, with an entry zone. This replaces `kFixtureMap` in `game.cpp`.
+- One authored map in `data/levels/quarantine_barn.json`: the ASCII grid and enemy table of the prototype level in [LEVELS.md](LEVELS.md#prototype-the-quarantine-barn). This replaces `kFixtureMap` in `game.cpp`. `test_levels` starts here.
 
 **20.2 — World & core components**
 - `sim/world.h`: `World { registry, map, rngGen, rngCombat, rngAi, turns, log, content }`.
@@ -1680,21 +1695,21 @@ on Linux and Windows.
 
 **21.2 — Zones, Vitality, bleeding, Dying** — per [§15.1](#151-zones-vitality-and-life-state)–[§15.2](#152-damage-model). The player uses a temporary `Body` of native human parts.
 
-**21.3 — Attacks** — hit chance, zone targeting, Aim, Guard, Bandage per [§15.3](#153-attacks--hit-chance). Spear, falchion, club. Grapple waits for Stage 5.
+**21.3 — Attacks** — hit chance, zone targeting, Aim, Guard, Bandage per [§15.3](#153-attacks--hit-chance). Spear, falchion, club, each with its special move; Shove and Knockdown; the enemy attack limit; the threat overlay. Grapple waits for Stage 5.
 
 **21.4 — Enemies** — Militiaman, Wolf, Revenant, with `rusher` and their bleeding responses.
 
-**21.5 — Harvest** — external, organ, and blood; quality; progress across turns.
+**21.5 — Harvest** — external, organ, and blood; quality; progress across turns; Transfuse; wolves feeding on bodies.
 
 **21.6 — Extraction** — leave by the entry zone; show a haul summary.
 
 **21.7 — Feedback** — [§15.5](#155-combat-feedback), including predicted harvest quality.
 
-**21.8 — Balance test** — `test_balance` reproduces the GDD §7.4 table.
+**21.8 — Balance test** — `test_balance` reproduces the GDD §7.4 table and the group-fight table in [COMBAT_FLOW.md](COMBAT_FLOW.md#5-what-the-numbers-say).
 
 **Acceptance (Milestone A):** a player can explain why an attack hit or missed, take one
 organ while another enemy is still fighting, and see a careful kill give a better part
-than a rushed one. **Check here:** does hitting once and retreating win every fight? If
+than a rushed one. **Check here:** the questions in [COMBAT_FLOW.md §7](COMBAT_FLOW.md#7-what-to-test-in-the-prototype). Above all, does hitting once and retreating win every fight? If
 so, fix it before Stage 3 (GDD §18, risk 3).
 
 ---
@@ -1718,7 +1733,7 @@ so, fix it before Stage 3 (GDD §18, risk 3).
 
 **22.6 — Broken and Threadbare** — per [§16.7](#167-broken-and-threadbare).
 
-**22.7 — Run frame** — new run, 3–4 raids on the same map with rising enemy counts, end screen with a summary of the body you built.
+**22.7 — Run frame** — new run, 3–4 raids on the Quarantine Barn, adding enemies as its *On return* entry says, end screen with a summary of the body you built.
 
 **22.8 — Ichor test** — `test_balance` reproduces the GDD §5.4 table.
 
@@ -1764,23 +1779,22 @@ different bodies, and no station goes unused.
 
 ---
 
-## 25. Stage 6 — Procedural Raid Generation
+## 25. Stage 6 — Levels & Exploration
 
-**Goal:** replace the fixed map with generated instances of the four archetypes.
-**Core systems used:** [§7](#7-efficient-scene-generation), [§9](#9-field-of-view), [§6](#6-obstacles-walls-boxes-doors).
+**Goal:** the first three real levels, explored under fog.
+**Core systems used:** [LEVELS.md](LEVELS.md), [§9](#9-field-of-view), [§6](#6-obstacles-walls-boxes-doors), [§7.8](#78-location-signature-rules-hook).
 
-**25.1 — Field of view and fog**, then doors and props. Generated maps need them; the fixed map didn't.
+**25.1 — Field of view, fog, and sound markers**, then doors, containers, and water. The prototype map didn't need them; these levels do.
 
-**25.2 — Room templates & viewer** — format per [§7.2](#72-room-templates-authored-content), with hot reload in dev builds.
+**25.2 — Level format and viewer** — `data/levels/*.json`: grid, legend, enemy groups with jobs and patrol points, loot, conditions, return change. Hot reload in dev builds. `F3` shows groups and routes. If editing ASCII gets slow, import from Tiled before writing an editor.
 
-**25.3 — Assembly & population** — per [§7.3](#73-floor-plan-selection-grammar)–[§7.6](#76-decoration--population). 1,000 seeds per archetype with zero connectivity failures.
+**25.3 — Build three levels** — Marsh End, Gallows Crossing, and The Thornmother: one each of village, camp, and warren.
 
-**25.4 — Location signature mechanics** — through `LocationRules` ([§7.8](#78-location-signature-rules-hook)): village muster and fleeing witnesses, warren darkness and tunnels, crypt bell and ward traps. The camp has none.
+**25.4 — Location signature mechanics** — through `LocationRules`: fleeing farmers, tunnel darkness, drops, traps, and the bell.
 
-**25.5 — Village and Beast Warren first**, ~10 templates each. Camp and Crypt follow in Stage 9.
+**25.5 — Conditions and return changes** — per [LEVELS.md §4](LEVELS.md#4-what-changes-between-visits).
 
-**Acceptance:** varied, connected maps; the same seed gives the same map; the two
-locations feel different.
+**Acceptance:** each level passes the checklist in [LEVELS.md §7](LEVELS.md#7-checklist-for-a-new-level). A second visit to the same level plays differently, and testers can describe two routes through each.
 
 ---
 
@@ -1795,7 +1809,7 @@ locations feel different.
 
 **26.3 — Behaviors** — replace `rusher` with the [§14.4](#144-behaviors--utility-selector-not-a-bt-framework) set.
 
-**26.4 — Alarms and evidence** — corpse discovery, dragging, hiding, location alarms.
+**26.4 — Disturbance and evidence** — the GDD §8.1 clock, corpse discovery, dragging, hiding, bells, and each level's stage events through `LocationRules`.
 
 **26.5 — Smell** — war dogs and wolves; undead parts double the range.
 
@@ -1808,7 +1822,7 @@ and leave unseen. A predator body fails the same attempt for reasons the player 
 
 **Goal:** the run becomes a campaign of 10–14 loops.
 
-**27.1 — World map** — four locations, travel time, escalation step, Heat.
+**27.1 — World map** — ten levels in four locations, their conditions, travel time, escalation step, Heat.
 
 **27.2 — Heat** — one track: `AddHeat(source, amount)`, `DecayHeat(halfDays)`, `Heat()`. Sources are witnesses and evidence. At maximum, the lair is found (GDD §12). No interface for a second track until there is one.
 
@@ -1827,9 +1841,9 @@ visibly change decisions.
 
 ## 28. Stage 9 — Content Fill & Balancing
 
-**28.1 — Remaining locations and bosses** — Bandit Camp, Monastery Crypt, the Warren Alpha, and the hand-authored Lower Crypt with the Unfinished One.
+**28.1 — Remaining locations and bosses** — the remaining seven levels in LEVELS.md order, the Warren Alpha, and the Lower Crypt with the Unfinished One.
 **28.2 — Full roster** — all 12 enemies with parts manifests. The loader's two-donor rule becomes an error.
-**28.3 — Balancing** — extend `test_balance` into a headless run simulator: Ichor per loop, kill times, escalation versus body growth. Soak test 1,000 generated raids with random legal actions, zero crashes or dead ends.
+**28.3 — Balancing** — extend `test_balance` into a headless run simulator: Ichor per loop, kill times, escalation versus body growth. Soak test 1,000 raids across all levels and conditions with random legal actions, zero crashes or dead ends.
 **28.4 — First-time hints** for everything added since Stage 4.
 **28.5 — Second playtest** with new testers and full runs.
 
@@ -1843,7 +1857,7 @@ visibly change decisions.
 **29.2 — Original art** — body screen first, then lair, then sprites. If DawnLike is replaced entirely, remove its credit and files. If any of it ships, follow `assets/sprites/dawnlike/LICENSE.txt`.
 **29.3 — UX** — keyboard-only pass, rebinding screen, status icons that don't rely on color, text scaling.
 **29.4 — Stability** — check the budgets in [§18.2](#182-performance-budgets-assert-in-ci-where-possible); crash log export.
-**29.5 — Release** — itch and Steam packaging, settings file, version stamp, and a demo limited to the Village and Warren.
+**29.5 — Release** — itch and Steam packaging, settings file, version stamp, and a demo limited to levels 1 and 4.
 
 ---
 
@@ -1854,5 +1868,5 @@ visibly change decisions.
 | **A — Combat & harvest** | 2 | Killing carefully is a real decision |
 | **B — Closed loop** | 3 | Grafting changes how the next raid plays |
 | **Gate — Playtest** | 4 | Strangers want another raid. Decides whether 1.0 happens |
-| **C — Full raid** | 7 | Fighting, sneaking, and harvesting hold up on generated maps |
+| **C — Full raid** | 7 | Fighting, sneaking, and harvesting hold up across different levels |
 | **1.0** | 10 | Complete 3–5 hour run, four locations and a finale |
